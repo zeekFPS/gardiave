@@ -1,0 +1,175 @@
+"""Selection des CVE qui touchent une techno surveillee, scoring, alerte idempotente."""
+import json
+import sys
+from datetime import datetime, timezone
+
+from . import config, db, ingest, scoring, teams, util
+
+
+def _log(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+def resolve_technos(con, names):
+    """Traduit des noms libres (teamviewer, php, apache:http_server) en entrees de veille.
+
+    Regles :
+      - "vendor" seul          -> tout le vendor (product_n = "*"), c est l option A.
+      - "vendor:product"       -> couple exact.
+      - nom de produit unique  -> ce couple.
+    """
+    resolved = []
+    for raw in names:
+        raw = (raw or "").strip()
+        if not raw:
+            continue
+        if ":" in raw:
+            vendor, _, product = raw.partition(":")
+            resolved.append({"label": raw, "vendor_n": util.normalize(vendor),
+                             "product_n": util.normalize(product)})
+            continue
+        key = util.normalize(raw)
+        vendors = con.execute("SELECT COUNT(*) FROM technos WHERE vendor_n=?", (key,)).fetchone()[0]
+        if vendors:
+            resolved.append({"label": raw, "vendor_n": key, "product_n": "*"})
+            continue
+        products = con.execute("SELECT vendor_n, product_n FROM technos WHERE product_n=?", (key,)).fetchall()
+        if len(products) == 1:
+            resolved.append({"label": raw, "vendor_n": products[0]["vendor_n"],
+                             "product_n": products[0]["product_n"]})
+            continue
+        resolved.append({"label": raw, "vendor_n": None, "product_n": key, "unresolved": True})
+    return resolved
+
+
+def _match_clause(techno):
+    """Matching option A : par nom de vendor/produit, sans version.
+
+    Un techno "php" couvre les vendors `php` et `php_group` (prefixe de token),
+    mais pas `phpmyadmin` : GLOB 'php_*' exige le separateur.
+    """
+    vendor = techno.get("vendor_n")
+    product = techno.get("product_n")
+    if vendor and product == "*":
+        return ("(vendor_n = ? OR vendor_n GLOB ? OR product_n = ? OR product_n GLOB ?)",
+                [vendor, vendor + "_*", vendor, vendor + "_*"])
+    if vendor:
+        return ("(vendor_n = ? AND (product_n = ? OR product_n GLOB ?))",
+                [vendor, product, product + "_*"])
+    return ("(product_n = ? OR product_n GLOB ? OR vendor_n = ? OR vendor_n GLOB ?)",
+            [product, product + "_*", product, product + "_*"])
+
+
+def candidate_ids(con, technos):
+    """Ids de CVE dont au moins un produit correspond a une techno surveillee."""
+    clauses, params = [], []
+    for techno in technos:
+        clause, values = _match_clause(techno)
+        clauses.append(clause)
+        params.extend(values)
+    if not clauses:
+        return []
+    sql = "SELECT DISTINCT cve_id FROM cve_products WHERE " + " OR ".join(clauses)
+    return [row[0] for row in con.execute(sql, params).fetchall()]
+
+
+def _row_to_dict(row):
+    return {key: row[key] for key in row.keys()}
+
+
+def evaluate(con, technos, until=None, since=None, enrich=True, max_enrich=300, now=None):
+    """Score toutes les CVE candidates. Retourne la liste triee (P0 d abord)."""
+    now = now or util.now_utc()
+    until = until or now
+    ids = candidate_ids(con, technos)
+    alerts = []
+    enriched = 0
+    failed = []
+    for cve_id in ids:
+        row = con.execute("SELECT * FROM cves WHERE id=?", (cve_id,)).fetchone()
+        if row is None:
+            continue
+        published = util.parse_dt(row["published"])
+        if since and published and published < since:
+            continue
+        if until and published and published > until:
+            continue
+        if enrich and not row["enriched"] and enriched < max_enrich:
+            try:
+                ingest.enrich_cve5(con, cve_id)
+                enriched += 1
+                util.cve5_sleep()
+            except Exception as exc:  # noqa: BLE001
+                failed.append((cve_id, repr(exc)))
+            row = con.execute("SELECT * FROM cves WHERE id=?", (cve_id,)).fetchone()
+        cve = _row_to_dict(row)
+        priority, reasons = scoring.score(cve, now=now)
+        cve["priority"] = priority
+        cve["reasons"] = reasons
+        cve["value"] = scoring.score_value(cve, priority)
+        cve["technos"] = _matching_labels(con, cve_id, technos)
+        alerts.append(cve)
+    order = {"P0": 0, "P1": 1, "P2": 2}
+    alerts.sort(key=lambda c: (order[c["priority"]], -c["value"], c["id"]))
+    if failed:
+        _log("enrichissement en echec pour %s CVE (ex: %s)" % (len(failed), failed[0]))
+    return alerts
+
+
+def _matching_labels(con, cve_id, technos):
+    labels = []
+    for techno in technos:
+        clause, params = _match_clause(techno)
+        hit = con.execute("SELECT 1 FROM cve_products WHERE cve_id=? AND " + clause + " LIMIT 1",
+                          [cve_id] + params).fetchone()
+        if hit is not None:
+            labels.append(techno["label"])
+    return labels
+
+
+def persist(con, alerts, now=None):
+    """Idempotence : UNIQUE(cve_id) sur alerts, une CVE = une alerte au maximum."""
+    now = now or util.now_utc()
+    created = 0
+    for alert in alerts:
+        if alert["priority"] == scoring.P2:
+            continue
+        cur = con.execute(
+            "INSERT OR IGNORE INTO alerts (cve_id, priority, reasons, technos, created_at) VALUES (?,?,?,?,?)",
+            (alert["id"], alert["priority"], json.dumps(alert["reasons"], ensure_ascii=False),
+             json.dumps(alert["technos"], ensure_ascii=False), util.iso(now)))
+        created += cur.rowcount
+    con.commit()
+    return created
+
+
+def format_alert_line(alert):
+    cvss = "%.1f" % alert["cvss"] if alert.get("cvss") is not None else "n/a"
+    epss = "%.4f" % alert["epss"] if alert.get("epss") is not None else "n/a"
+    return "%s %-4s %s | CVSS %s | EPSS %s | %s | %s" % (
+        alert["priority"], alert["id"], (alert.get("title") or "")[:60], cvss, epss,
+        ",".join(alert.get("technos") or []), "; ".join(alert["reasons"]))
+
+
+def run_cycle(con, watch, dry_run=False, now=None):
+    """Un cycle complet : evaluation + persistance + push Teams (sauf dry-run)."""
+    now = now or util.now_utc()
+    started = util.iso(now)
+    technos = resolve_technos(con, watch)
+    alerts = evaluate(con, technos, now=now, enrich=True)
+    created = 0 if dry_run else persist(con, alerts, now=now)
+    pushed = 0
+    if not dry_run:
+        fresh = [a for a in alerts if a["priority"] != scoring.P2]
+        if fresh and config.TEAMS_WEBHOOK_URL:
+            pushed = teams.push_alerts(config.TEAMS_WEBHOOK_URL, fresh)
+    stats = {"technos": [t["label"] for t in technos],
+             "candidates": len(alerts),
+             "P0": sum(1 for a in alerts if a["priority"] == "P0"),
+             "P1": sum(1 for a in alerts if a["priority"] == "P1"),
+             "P2": sum(1 for a in alerts if a["priority"] == "P2"),
+             "created": created, "pushed": pushed, "dry_run": dry_run}
+    con.execute("INSERT INTO runs (started_at, finished_at, stats) VALUES (?,?,?)",
+                (started, util.iso(util.now_utc()), json.dumps(stats, ensure_ascii=False)))
+    con.commit()
+    return alerts, stats
