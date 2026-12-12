@@ -121,4 +121,5 @@ APScheduler, `CronTrigger(day_of_week="mon-fri", hour="8-20", minute=0, tz=Europ
 - Sprint 1 : UI React/Vite, combobox virtualisée sur les 34 k couples, page de coche, inventaire persistant (`POST /inventory`).
 - Sprint 2 : push Teams réellement testé (webhook à créer côté Workflows), récap matinal P1, états vu/en cours/patché.
 - Sprint 3 : OSV pour les libs, RSS éditeurs (dont les bulletins TeamViewer), auth + TLS, migration Azure.
-- Nuances connues : `frankenphp` remonte sous la techno `php` (même vendor normalisé, c'est acceptable mais à trancher) ; une CVE KEV ancienne (sans date NVD) passe le filtre `--since` ; le feed NVD 2025 n'est pas encore ingéré.
+- Nuances connues : `frankenphp` ne remonte plus sous `php` (correctif du 12/12, liste `_BRANDS` dans `app/pipeline.py`) ; une CVE KEV ancienne (sans date NVD) passe le filtre `--since` ; le feed NVD 2025 n'est pas encore ingéré.
+- **Alerte de rétroactivité** : `persist()` insère toutes les CVE candidates au-dessus du seuil, historiques comprises. Un premier run sur `php` crée 9 alertes P0 dont `CVE-2012-1823` et `CVE-2019-11043`. Le module d'alerte doit filtrer sur `created_at` du run (une CVE n'est alertée que si elle est nouvelle ou nouvellement KEV), sinon la première semaine inonde le channel.

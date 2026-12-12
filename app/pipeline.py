@@ -42,11 +42,23 @@ def resolve_technos(con, names):
     return resolved
 
 
+def _compact(value):
+    """Cle de rapprochement : minuscules, alnum, sans separateur.
+
+    `frankenphp`, `franken_php` et `FrankenPHP` donnent la meme cle. Le CPE
+    ecrit `vendor=php, product=frankenphp`, la CVE v5 `vendor=FrankenPHP` :
+    sans ca, FrankenPHP remonte sous la techno `php` par la clause product_n.
+    """
+    return "".join(ch for ch in str(value or "").lower() if ch.isalnum())
+
+
 def _match_clause(techno):
     """Matching option A : par nom de vendor/produit, sans version.
 
     Un techno "php" couvre les vendors `php` et `php_group` (prefixe de token),
     mais pas `phpmyadmin` : GLOB 'php_*' exige le separateur.
+    Et la clause est restreinte aux lignes ou la cle compressee produit/vendor
+    n est pas un autre nom distinct de la techno (voir `_compact`).
     """
     vendor = techno.get("vendor_n")
     product = techno.get("product_n")
@@ -60,6 +72,52 @@ def _match_clause(techno):
             [product, product + "_*", product, product + "_*"])
 
 
+def _brands(key):
+    """Substituts connus : une marque peut etre rangee sous le nom de la techno.
+
+    `vendor=php, product=frankenphp` : FrankenPHP est un runtime ecrit en Go,
+    pas le langage PHP. On ne veut pas qu'une CVE FrankenPHP sorte sous `php`.
+    """
+    return _BRANDS.get(key, {})
+
+
+_BRANDS = {
+    # techno -> {cle produit collee: libelle}. Verifie sur le feed NVD 2026.
+    "php": {
+        "frankenphp": "FrankenPHP",
+        "phpmyadmin": "phpMyAdmin",
+        "phpbb": "phpBB",
+        "phpmyfaq": "phpMyFAQ",
+        "phpgurukul": "PHPGurukul",
+        "phpoffice": "PHPOffice",
+        "phpipam": "PHPIPAM",
+        "phpseclib": "phpseclib",
+    },
+}
+
+
+def _is_false_positive(row, techno):
+    """Vrai si le couple est en realite une autre marque.
+
+    Cas vise : CPE `vendor=php, product=frankenphp` rattache a la techno `php`.
+    Si la cle compressee du produit (ou du vendor) n a pas la techno en prefixe,
+    c est un autre produit qui partage un mot.
+    """
+    key = _compact(techno.get("vendor_n") or techno.get("product_n"))
+    if not key:
+        return False
+    vendor_n = row["vendor_n"]
+    product_n = row["product_n"]
+    if _compact(vendor_n) == key:
+        # Le CPE range souvent une marque sous le vendor du langage
+        # (`vendor=php, product=frankenphp`) : la techno `php` ne doit pas
+        # heriter de ces marques. `full_client`, `quick_support`... sont de
+        # vrais produits de la techno, on ne filtre que la liste connue.
+        return _compact(product_n) in _brands(key)
+    # Autre vendor : `wordpress` sur `php` reste legitime, on ne filtre rien.
+    return False
+
+
 def candidate_ids(con, technos):
     """Ids de CVE dont au moins un produit correspond a une techno surveillee."""
     clauses, params = [], []
@@ -69,8 +127,46 @@ def candidate_ids(con, technos):
         params.extend(values)
     if not clauses:
         return []
-    sql = "SELECT DISTINCT cve_id FROM cve_products WHERE " + " OR ".join(clauses)
-    return [row[0] for row in con.execute(sql, params).fetchall()]
+    sql = "SELECT DISTINCT cve_id, vendor_n, product_n FROM cve_products WHERE " + " OR ".join(clauses)
+    rows = con.execute(sql, params).fetchall()
+    keep = set()
+    for row in rows:
+        cve_id, vendor_n, product_n = row[0], row[1], row[2]
+        # une ligne suffit par CVE : si un des couples matches est legitime,
+        # la CVE reste candidate, meme si une autre ligne est un faux positif.
+        if cve_id in keep:
+            continue
+        if any(_pair_matches(vendor_n, product_n, t) for t in technos):
+            keep.add(cve_id)
+    return sorted(keep)
+
+
+def _pair_matches(vendor_n, product_n, techno):
+    """Un couple (vendor_n, product_n) est-il une vraie correspondance de la techno ?
+
+    Rejoue la clause sur la ligne, puis ecarte les faux positifs de marque
+    (`php` -> `frankenphp`).
+    """
+    row = {"vendor_n": vendor_n, "product_n": product_n}
+    if not _row_in_clause(row, techno):
+        return False
+    return not _is_false_positive(row, techno)
+
+
+def _row_in_clause(row, techno):
+    """Verification pure Python de `_match_clause` (evite un aller-retour SQL)."""
+    def glob(value, pattern):
+        return value.startswith(pattern[:-1]) if pattern.endswith("*") else value == pattern
+
+    vendor_n, product_n = row["vendor_n"], row["product_n"]
+    vendor, product = techno.get("vendor_n"), techno.get("product_n")
+    if vendor and product == "*":
+        return vendor_n == vendor or glob(vendor_n, vendor + "_*") or \
+            product_n == vendor or glob(product_n, vendor + "_*")
+    if vendor:
+        return vendor_n == vendor and (product_n == product or glob(product_n, product + "_*"))
+    return product_n == product or glob(product_n, product + "_*") or \
+        vendor_n == product or glob(vendor_n, product + "_*")
 
 
 def _row_to_dict(row):
@@ -118,12 +214,13 @@ def evaluate(con, technos, until=None, since=None, enrich=True, max_enrich=300, 
 
 def _matching_labels(con, cve_id, technos):
     labels = []
+    rows = con.execute("SELECT vendor_n, product_n FROM cve_products WHERE cve_id=?",
+                       (cve_id,)).fetchall()
     for techno in technos:
-        clause, params = _match_clause(techno)
-        hit = con.execute("SELECT 1 FROM cve_products WHERE cve_id=? AND " + clause + " LIMIT 1",
-                          [cve_id] + params).fetchone()
-        if hit is not None:
-            labels.append(techno["label"])
+        for row in rows:
+            if _pair_matches(row[0], row[1], techno):
+                labels.append(techno["label"])
+                break
     return labels
 
 

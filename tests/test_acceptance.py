@@ -72,3 +72,13 @@ def test_p2_jamais_persistee(loaded):
     for alert in p2:
         row = loaded.execute("SELECT 1 FROM alerts WHERE cve_id=?", (alert["id"],)).fetchone()
         assert row is None
+
+
+def test_frankenphp_n_est_pas_php(loaded):
+    """Le CPE range FrankenPHP sous vendor=php : ce n'est pas le langage."""
+    loaded.execute("INSERT INTO cve_products (cve_id, vendor_n, product_n, source) "
+                   "VALUES ('CVE-2026-125690', 'php', 'frankenphp', 'nvd')")
+    loaded.commit()
+    technos = pipeline.resolve_technos(loaded, ["php"])
+    labels = pipeline._matching_labels(loaded, TEAMVIEWER, technos)
+    assert labels == [], labels
