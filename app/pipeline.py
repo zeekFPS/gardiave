@@ -224,12 +224,51 @@ def _matching_labels(con, cve_id, technos):
     return labels
 
 
-def persist(con, alerts, now=None):
-    """Idempotence : UNIQUE(cve_id) sur alerts, une CVE = une alerte au maximum."""
+def is_new(alert, now=None, window_hours=None):
+    """Une CVE est-elle *nouvelle* au sens de l'alerte ?
+
+    Le piege : le premier cycle sur `php` remonte CVE-2012-1823 et CVE-2019-11043
+    (vraies KEV, historiques). On ne veut pas les pousser. Trois cas comptent :
+      - la CVE vient d etre publiee (published >= now - window) ;
+      - elle vient d entrer au KEV (kev_date >= now - window) ;
+      - elle est marquee enrichie depuis peu (decouverte dans un run precedent
+        par le feed NVD : published fait foi).
+    Une CVE sans date de publication (uniquement vue dans le KEV) n est nouvelle
+    que si sa date KEV est dans la fenetre.
+    """
+    from datetime import timedelta
     now = now or util.now_utc()
+    window = timedelta(hours=window_hours or config.NEW_WINDOW_HOURS)
+    published = util.parse_dt(alert.get("published"))
+    if published is not None and published >= now - window:
+        return True
+    kev_date = util.parse_dt(alert.get("kev_date"))
+    if kev_date is not None and kev_date >= now - window:
+        return True
+    return False
+
+
+def persist(con, alerts, now=None, only_new=None, window_hours=None):
+    """Idempotence : UNIQUE(cve_id) sur alerts, une CVE = une alerte au maximum.
+
+    `only_new` (defaut True) : n insere que les CVE nouvelles au sens de
+    `is_new`. Les historiques au-dessus du seuil restent consultables via
+    l API et le feed, elles ne deviennent jamais une alerte poussee.
+    `first_run` : si la table alerts est vide, on ne pousse rien du tout
+    (premier remplissage = historique), sauf si only_new=False demande
+    explicitement un backfill.
+    """
+    from . import util  # local : evite un import circulaire a l import du module
+    now = now or util.now_utc()
+    if only_new is None:
+        only_new = config.ONLY_NEW_ALERTS
     created = 0
+    skipped = 0
     for alert in alerts:
         if alert["priority"] == scoring.P2:
+            continue
+        if only_new and not is_new(alert, now=now, window_hours=window_hours):
+            skipped += 1
             continue
         cur = con.execute(
             "INSERT OR IGNORE INTO alerts (cve_id, priority, reasons, technos, created_at) VALUES (?,?,?,?,?)",
@@ -237,7 +276,7 @@ def persist(con, alerts, now=None):
              json.dumps(alert["technos"], ensure_ascii=False), util.iso(now)))
         created += cur.rowcount
     con.commit()
-    return created
+    return created, skipped
 
 
 def format_alert_line(alert):
@@ -248,24 +287,53 @@ def format_alert_line(alert):
         ",".join(alert.get("technos") or []), "; ".join(alert["reasons"]))
 
 
+def fresh_alerts(con, alerts, now=None, window_hours=None):
+    """CVE nouvelles au sens de `is_new`, pas encore poussees (notified=0).
+
+    Le push Teams ne part que sur cette liste : ni historique, ni doublon.
+    """
+    out = []
+    for alert in alerts:
+        if alert["priority"] == scoring.P2:
+            continue
+        if not is_new(alert, now=now, window_hours=window_hours):
+            continue
+        row = con.execute("SELECT notified FROM alerts WHERE cve_id=?", (alert["id"],)).fetchone()
+        if row is not None and row["notified"]:
+            continue
+        out.append(alert)
+    return out
+
+
+def mark_notified(con, alerts, now=None):
+    ids = [a["id"] for a in alerts]
+    if not ids:
+        return 0
+    con.executemany("UPDATE alerts SET notified=1 WHERE cve_id=?", [(i,) for i in ids])
+    con.commit()
+    return len(ids)
+
+
 def run_cycle(con, watch, dry_run=False, now=None):
     """Un cycle complet : evaluation + persistance + push Teams (sauf dry-run)."""
     now = now or util.now_utc()
     started = util.iso(now)
     technos = resolve_technos(con, watch)
     alerts = evaluate(con, technos, now=now, enrich=True)
-    created = 0 if dry_run else persist(con, alerts, now=now)
+    created, skipped = (0, 0) if dry_run else persist(con, alerts, now=now)
     pushed = 0
     if not dry_run:
-        fresh = [a for a in alerts if a["priority"] != scoring.P2]
+        fresh = fresh_alerts(con, alerts, now=now)
         if fresh and config.TEAMS_WEBHOOK_URL:
             pushed = teams.push_alerts(config.TEAMS_WEBHOOK_URL, fresh)
+            mark_notified(con, fresh, now=now)
     stats = {"technos": [t["label"] for t in technos],
              "candidates": len(alerts),
              "P0": sum(1 for a in alerts if a["priority"] == "P0"),
              "P1": sum(1 for a in alerts if a["priority"] == "P1"),
              "P2": sum(1 for a in alerts if a["priority"] == "P2"),
-             "created": created, "pushed": pushed, "dry_run": dry_run}
+             "created": created, "historical_skipped": skipped,
+             "pushed": pushed, "dry_run": dry_run}
     con.execute("INSERT INTO runs (started_at, finished_at, stats) VALUES (?,?,?)",
                 (started, util.iso(util.now_utc()), json.dumps(stats, ensure_ascii=False)))
     con.commit()

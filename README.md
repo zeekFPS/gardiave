@@ -106,11 +106,31 @@ Sources : `https://www.cisa.gov/.../known_exploited_vulnerabilities.json`, `http
 ```
 
 - `test_scoring.py` : chaque règle, seuils exacts (`EPSS 0.899` vs `0.9`, `CVSS 10` fraîche vs mûre, CNA éditeur).
-- `test_acceptance.py` : vraies fixtures CVE v5 + vrais scores EPSS. TeamViewer 2026-125690 en P0 (hors KEV, EPSS 0.0742), vague PHP de novembre 2026 en P1, PHP2Shell en P0 via KEV, idempotence (`5 -> 0` alertes créées au second passage), P2 non persisté.
+- `test_acceptance.py` : vraies fixtures CVE v5 + vrais scores EPSS. TeamViewer 2026-125690 en P0, vague PHP de novembre en P1, PHP2Shell en P0 via KEV, idempotence, P2 non persisté, filtre de nouveauté (historique jamais alerté, entrée KEV récente alertée, push jamais rejoué), FrankenPHP exclu de `php`.
 
 ## API
 
 `GET /health` · `GET /technos?q=&limit=&offset=` · `GET /alerts?priority=&limit=` · `GET /runs` · `GET /cve/{id}` · `GET /docs`
+
+## Filtre de nouveauté (pas d'inondation au premier run)
+
+`persist()` n'insère que les CVE **nouvelles** (`pipeline.is_new`) :
+publiées dans les `NEW_WINDOW_HOURS` (défaut **720 h = 30 j**), ou entrées au KEV
+dans cette fenêtre. Le reste est consultable (`/cve/<id>`, feed) mais ne part
+jamais en alerte.
+
+Mesuré le 12/12 sur `php` + `teamviewer` en base réelle : **16 CVE au-dessus du
+seuil, 8 poussées, 8 ignorées**. Poussées = TeamViewer (07/12) + la vague PHP du
+19/11. Ignorées = `CVE-2012-1823`, `CVE-2019-11043`, `CVE-2024-4577`,
+PHP2Shell (21/10), etc.
+
+`notified` (colonne `alerts`) garantit qu'une alerte déjà poussée ne repart
+jamais. `--backfill` sur `dry-run --persist` force la persistance de l'historique
+si on le veut explicitement.
+
+**Défaut restant** : une vague éditeur (PHP du 19/11 = 7 CVE) produit 7 lignes le
+même jour. Il faut un regroupement par techno et par jour dans le message
+(« PHP : 7 failles critiques, correctif 8.4.28 ») avant le push Teams.
 
 ## Cron interne
 

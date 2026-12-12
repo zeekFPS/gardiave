@@ -56,8 +56,9 @@ def test_php2shell_kev_sort_en_p0(loaded):
 def test_idempotence_une_cve_une_alerte(loaded):
     technos = pipeline.resolve_technos(loaded, ["teamviewer", "php"])
     alerts = pipeline.evaluate(loaded, technos, enrich=False)
-    first = pipeline.persist(loaded, alerts)
-    second = pipeline.persist(loaded, alerts)
+    now = util.parse_dt("2026-12-11T23:00:00Z")
+    first, _ = pipeline.persist(loaded, alerts, now=now, only_new=False)
+    second, _ = pipeline.persist(loaded, alerts, now=now, only_new=False)
     assert first == 5, first
     assert second == 0, second
     total = loaded.execute("SELECT COUNT(*) FROM alerts").fetchone()[0]
@@ -68,10 +69,60 @@ def test_p2_jamais_persistee(loaded):
     technos = pipeline.resolve_technos(loaded, ["teamviewer", "php"])
     alerts = pipeline.evaluate(loaded, technos, enrich=False)
     p2 = [a for a in alerts if a["priority"] == scoring.P2]
-    pipeline.persist(loaded, alerts)
+    pipeline.persist(loaded, alerts, now=util.parse_dt("2026-12-11T23:00:00Z"), only_new=False)
     for alert in p2:
         row = loaded.execute("SELECT 1 FROM alerts WHERE cve_id=?", (alert["id"],)).fetchone()
         assert row is None
+
+
+# --- filtre de nouveaute ---------------------------------------------------
+
+def test_historique_jamais_alerte(loaded):
+    """CVE-2024-4577 (PHP, KEV, EPSS 0.9997) est bien P0 mais date de 2024."""
+    technos = pipeline.resolve_technos(loaded, ["teamviewer", "php"])
+    alerts = pipeline.evaluate(loaded, technos, enrich=False)
+    # On simule le passage du robot 5 jours apres la publication TeamViewer.
+    now = util.parse_dt("2026-12-12T23:00:00Z")
+    created, skipped = pipeline.persist(loaded, alerts, now=now)
+    ids = {row["cve_id"] for row in loaded.execute("SELECT cve_id FROM alerts")}
+    assert "CVE-2024-4577" not in ids, "une CVE de 2024 ne doit pas partir en alerte"
+    assert "CVE-2026-125690" in ids, "la TeamViewer de la semaine doit partir"
+    assert created >= 1 and skipped >= 1, (created, skipped)
+
+
+def test_cve_fraiche_est_nouvelle(loaded):
+    alert = {"id": "CVE-2026-125690", "published": "2026-12-11T10:00:00Z", "kev_date": None}
+    assert pipeline.is_new(alert, now=util.parse_dt("2026-12-11T23:00:00Z")) is True
+
+
+def test_cve_ancienne_n_est_pas_nouvelle(loaded):
+    alert = {"id": "CVE-2024-4577", "published": "2024-06-07T00:00:00Z", "kev_date": "2024-06-12"}
+    assert pipeline.is_new(alert, now=util.parse_dt("2026-12-11T23:00:00Z")) is False
+
+
+def test_entree_kev_recente_est_nouvelle(loaded):
+    """Une vieille CVE qui vient d'entrer au KEV doit alerter : c'est le signal."""
+    alert = {"id": "CVE-2019-11043", "published": "2019-10-01T00:00:00Z", "kev_date": "2026-12-10"}
+    assert pipeline.is_new(alert, now=util.parse_dt("2026-12-11T23:00:00Z")) is True
+
+
+def test_fenetre_surchargeable(loaded):
+    alert = {"id": "CVE-2024-4577", "published": "2024-06-07T00:00:00Z", "kev_date": None}
+    now = util.parse_dt("2026-12-11T23:00:00Z")
+    assert pipeline.is_new(alert, now=now, window_hours=24) is False
+    assert pipeline.is_new(alert, now=now, window_hours=100000) is True
+
+
+def test_push_ne_repasse_jamais(loaded):
+    """Une alerte deja notifiee n'est jamais re-poussee."""
+    technos = pipeline.resolve_technos(loaded, ["teamviewer", "php"])
+    alerts = pipeline.evaluate(loaded, technos, enrich=False)
+    now = util.parse_dt("2026-12-11T23:00:00Z")
+    pipeline.persist(loaded, alerts, now=now)
+    fresh = pipeline.fresh_alerts(loaded, alerts, now=now)
+    assert fresh, "il doit rester au moins la TeamViewer fraiche"
+    pipeline.mark_notified(loaded, fresh, now=now)
+    assert pipeline.fresh_alerts(loaded, alerts, now=now) == []
 
 
 def test_frankenphp_n_est_pas_php(loaded):

@@ -105,8 +105,8 @@ def cmd_dry_run(args):
                               max_enrich=args.max_enrich, now=util.now_utc())
     _print_alerts(alerts, show_p2=args.show_p2, limit=args.limit)
     if args.persist:
-        created = pipeline.persist(con, alerts)
-        print("persistees : %s" % created)
+        created, skipped = pipeline.persist(con, alerts, only_new=not args.backfill)
+        print("persistees : %s (ignorees comme historiques : %s)" % (created, skipped))
     counts = {p: sum(1 for a in alerts if a["priority"] == p) for p in ("P0", "P1", "P2")}
     print("recap : %s" % json.dumps(counts))
     con.close()
@@ -158,6 +158,8 @@ def build_parser():
     dry.add_argument("--no-enrich", action="store_true", help="ne pas appeler l API CVE v5")
     dry.add_argument("--max-enrich", type=int, default=300)
     dry.add_argument("--persist", action="store_true", help="ecrit les alertes en base")
+    dry.add_argument("--backfill", action="store_true",
+                     help="persiste aussi les CVE historiques (par defaut, seules les nouvelles)")
     dry.set_defaults(func=cmd_dry_run)
 
     once = sub.add_parser("once", help="un cycle complet (collecte deja faite)")

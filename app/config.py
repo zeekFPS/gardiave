@@ -42,6 +42,13 @@ CVSS_P0 = float(os.environ.get("CVSS_P0", "10.0"))
 CVSS_P1 = float(os.environ.get("CVSS_P1", "9.0"))
 CVE_MATURE_HOURS = float(os.environ.get("CVE_MATURE_HOURS", "24"))
 
+# Nouveaute : horizon en heures dans lequel une CVE publiee (ou entree au KEV)
+# est consideree comme nouvelle et donc alertable. 0 ou negatif = pas de filtre.
+# 720 h = 30 jours : couvre une vague de correctifs mensuelle (ex. PHP de
+# novembre 2026) sans remonter les failles de 2012 ou 2019.
+NEW_WINDOW_HOURS = float(os.environ.get("NEW_WINDOW_HOURS", "720"))
+ONLY_NEW_ALERTS = os.environ.get("ONLY_NEW_ALERTS", "1") in ("1", "true", "True")
+
 # Collecte
 SCHEDULE_HOURS = os.environ.get("SCHEDULE_HOURS", "8-20")
 SCHEDULE_DAYS = os.environ.get("SCHEDULE_DAYS", "mon-fri")
