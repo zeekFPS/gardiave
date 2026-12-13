@@ -9,3 +9,5 @@ data/*.db-shm
 .pytest_cache/
 ui/node_modules/
 ui/dist/
+.coverage
+htmlcov/

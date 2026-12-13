@@ -61,7 +61,7 @@ NVD_SLEEP_WITHOUT_KEY = float(os.environ.get("NVD_SLEEP_WITHOUT_KEY", "6.5"))
 USER_AGENT = "gardiave/0.1 (+https://github.com/zeekFPS/gardiave)"
 
 # Notification (gateway). NOTIFY_CHANNELS : liste separee par des virgules.
-# Canaux implementes : teams, mail, dryrun. Stubs (non implementes) : slack, discord.
+# Canaux implementes : teams, slack, discord, mail, dryrun.
 NOTIFY_CHANNELS = os.environ.get("NOTIFY_CHANNELS", "dryrun")
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:8080")
 

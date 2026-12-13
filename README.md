@@ -1,41 +1,48 @@
 # Gardiave
 
-Veille de failles par techno, avec des alertes **rares mais justes**.
-Nom : `gardiave` (0 collision GitHub, libre sur PyPI et npm, vérifié le 13/12/2026).
+Vulnerability watch by technology, with **rare but accurate** alerts.
 
-Licence MIT. Dépôt local pour l'instant (`~/projets/gardiave`) : rien n'est poussé sur GitHub.
+Gardiave watches the technologies you actually run (a language, a server, a client, a
+library) and pings you only when a flaw is worth acting on: actively exploited (CISA
+KEV), highly likely to be exploited (EPSS), freshly rated maximum severity, or flagged
+by the vendor advisory itself.
 
-## Le problème
+The name is `gardiave`. Checked on 2026-12-13: 0 GitHub repositories, free on PyPI,
+free on npm, repository `zeekfps/gardiave` available.
 
-Les failles critiques arrivent dispersées, en anglais, et tout le monde relaie la même news 6 h plus tard.
-Un outil qui alerte sur tout ne sert à rien. Le pari de Gardiave : **une CVE = au maximum une alerte**, et une alerte seulement si elle est vraiment actionnable.
+Licence MIT. Code: <https://github.com/zeekFPS/gardiave>.
 
-Cas d'école : **CVE-2026-125690** (TeamViewer, 07/12/2026, CVSS 10, RCE non authentifiée, corrigée en 15.84.7).
-EPSS 0.0742, absente du KEV, et **aucun CPE NVD**. Un outil qui matche les versions rate ce cas. Gardiave la sort en P0.
+## The problem
 
-## Ce qui est fait
+Critical flaws arrive scattered, in English, and forty outlets relay the same news six
+hours later. A tool that alerts on everything is a tool nobody reads. Gardiave bets on
+the opposite: **one CVE produces at most one alert**, and only when it is actionable.
 
-| Bloc | État |
+Case study: **CVE-2026-125690** (TeamViewer, published 2026-12-07, CVSS 10,
+unauthenticated RCE, fixed in 15.84.7). Its EPSS is 0.0742, it is absent from KEV, and
+it has **no NVD CPE at all**. Any version-matching tool misses it. Gardiave reports it
+as P0.
+
+## What works today
+
+| Block | State |
 |---|---|
-| Ingestion KEV + EPSS + NVD gz + CVE v5 | fait |
-| Catalogue `vendor:product` dérivé du CPE (34 226 couples) | fait |
-| Scoring P0/P1/P2 | fait |
-| Filtre de nouveauté (30 j, KEV récent) + `notified` | fait |
-| **Gateway de notification** (teams / mail / dryrun, stubs slack+discord) | fait |
-| **Regroupement par techno** (7 CVE PHP = 1 message) | fait |
-| **Versions de correctif extraites** (`lessThan` → « corrigé en 15.84.7 ») | fait |
-| **Canaux Slack, Discord** (en plus de Teams/mail) | fait |
-| **OSV pour les libs** (`npm:lodash@4.17.15`) | fait |
-| API : `/inventory`, `/notify/channels`, `/notify/test` | fait |
-| UI React | à faire |
+| Ingestion: KEV, EPSS bulk, NVD annual gzip feed, CVE v5 enrichment | done |
+| Technology catalogue derived from CPE (34,226 `vendor:product` pairs) | done |
+| Scoring P0 / P1 / P2 | done |
+| Novelty gate (30 days, recent KEV entries) and `notified` state | done |
+| **Notification gateway**: Teams, Slack, Discord, mail, dryrun | done |
+| **Grouping by technology** (7 PHP CVEs become one message) | done |
+| **Fixed versions extracted** from `lessThan` ranges ("fixed in 15.84.7") | done |
+| **OSV** for libraries (`npm:lodash@4.17.15`, `pypi:requests@2.2`) | done |
+| API: inventory, notify channels, notify test, grouped alerts | done |
+| React UI: alerts, inventory picker, run history | done |
 
-**48 tests** (`pytest -q`), dont les quatre canaux testés contre un vrai serveur HTTP local.
-
-## Démarrage
+## Quick start
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env                     # renseigner ADMIN_PASSWORD, TEAMS_WEBHOOK_URL
+cp .env.example .env                     # set ADMIN_PASSWORD at least
 .venv/bin/python -m app.cli init
 .venv/bin/python -m app.cli fetch --year 2026
 .venv/bin/python -m app.cli ingest --all --year 2026
@@ -43,100 +50,209 @@ cp .env.example .env                     # renseigner ADMIN_PASSWORD, TEAMS_WEBH
 .venv/bin/python -m app.cli dry-run --technos teamviewer,php --since 2026-11-01
 ```
 
-Docker (port 8080 : 8000 et 10000 sont déjà pris sur le VPS) :
+With Docker (port 8080, bound to localhost only: ports 8000 and 10000 are already in
+use on this host):
 
 ```bash
 sudo docker compose -p gardiave up -d --build
 curl http://127.0.0.1:8080/health
 ```
 
-## Gateway de notification
+The UI is served by the same container at `/`. The front end is compiled inside the
+image (Node stage), so `ui/dist` stays out of git.
 
-Un contrat unique, plusieurs canaux. Un canal en panne ne bloque jamais les autres,
-et l'échec est remonté (`Receipt`), jamais avalé.
+## CLI
+
+| Command | Effect |
+|---|---|
+| `init` | create the SQLite database |
+| `fetch` | download KEV, the year's NVD gzip feed, EPSS bulk |
+| `ingest` | load local files (idempotent upsert) |
+| `catalog` | rebuild the `vendor:product` catalogue |
+| `dry-run --technos a,b --since YYYY-MM-DD` | replay history, writes nothing unless `--persist` (`--backfill` also stores historical CVEs) |
+| `once --technos a,b` | one full cycle: score, persist, push |
+| `serve` | FastAPI app plus the internal APScheduler |
+
+## Scoring
+
+| Priority | Rule |
+|---|---|
+| P0 | present in CISA KEV |
+| P0 | EPSS >= 0.9 |
+| P0 | CVSS 10 on a **mature** CVE (published >= 24 h ago **and** affected versions documented) |
+| P0 | critical vendor advisory (vendor CNA, CVSS >= 9.5, versions documented) |
+| P1 | CVSS >= 9 |
+| P1 | EPSS >= 0.5 |
+| P2 | everything else: stored and browsable, never pushed |
+
+The "CVSS 10 + mature" rule exists because EPSS alone is blind to fresh maximum-severity
+flaws: TeamViewer sat at 0.0742 on 2026-12-11. Thresholds are overridable in `.env`
+(`EPSS_P0`, `EPSS_P1`, `CVSS_P0`, `CVSS_P1`, `CVE_MATURE_HOURS`).
+
+## The novelty gate
+
+Persisting and notifying are two different jobs. `persist()` stores every candidate
+above threshold, but only **new** CVEs become alerts: published within
+`NEW_WINDOW_HOURS` (default **720 h = 30 days**), or newly added to KEV within that
+window. Everything older stays readable through `/cve/<id>` and the feed, and is never
+pushed.
+
+Thirty days, not seven, because a vendor patch wave is a monthly event: a 7-day window
+silently drops an advisory three weeks old, which is exactly the case that motivates
+the tool. The `notified` column makes sure an alert that went out never goes out twice.
+
+Measured on the real database (`php` + `teamviewer`): **16 CVEs above threshold, 8 sent,
+8 suppressed**. Sent: the TeamViewer advisory (2026-12-07) and the 7 PHP CVEs of
+2026-11-19. Suppressed: `CVE-2012-1823`, `CVE-2019-11043`, `CVE-2024-4577`, PHP2Shell
+(2026-10-21) and friends.
+
+## Notification gateway
+
+One contract, several interchangeable channels. A failing channel never blocks the
+others, and the failure is returned as a `Receipt`, never swallowed.
 
 ```
-AlertGroup (techno, jour, priorité, CVEs)
-        │
-        ▼
-   Gateway.send(groups) ──► Notifier.send(groups) -> Receipt
-        │                         ├── TeamsNotifier (Adaptive Card, Workflows)
-        │                         ├── MailNotifier (SMTP)
-        │                         └── DryRunNotifier (logs)
-        └── stubs déclarés : slack, discord
+AlertGroup (technology, day, priority, CVEs)
+        |
+        v
+  Gateway.send(groups) --> Notifier.send(groups) -> Receipt
+        |                       +-- TeamsNotifier   (Adaptive Card, Workflows)
+        |                       +-- SlackNotifier   (Block Kit)
+        |                       +-- DiscordNotifier (embeds)
+        |                       +-- MailNotifier    (SMTP)
+        |                       +-- DryRunNotifier  (logs, default)
 ```
 
-`NOTIFY_CHANNELS=teams,slack,discord,mail` (liste séparée par des virgules). Défaut : `dryrun`.
+`NOTIFY_CHANNELS=teams,slack,discord,mail` (comma separated). Default: `dryrun`.
+Each channel has its own variable: `TEAMS_WEBHOOK_URL`, `SLACK_WEBHOOK_URL`,
+`DISCORD_WEBHOOK_URL`, plus the SMTP block for mail. A channel without its URL is
+skipped at startup with a warning, never an error.
 
-Chaque canal a sa variable : `TEAMS_WEBHOOK_URL`, `SLACK_WEBHOOK_URL`,
-`DISCORD_WEBHOOK_URL`, et SMTP pour le mail. Un canal sans URL est ignoré au démarrage
-avec un warning, jamais une erreur.
+Implementation notes:
+- **Teams**: Office 365 Connectors (`webhook.office.com`) were retired in May 2026.
+  Gardiave posts an **Adaptive Card** to the Workflows trigger "When a Teams webhook
+  request is received". Retries on 429 and 5xx, no retry on 400/404.
+- **Mail**: disabled while `SMTP_HOST` and `MAIL_TO` are empty. A bare VPS sending mail
+  directly lands in spam: needs SPF, DKIM and DMARC on an owned domain, and preferably a
+  transactional relay (Brevo, Resend). A `noreply@` that rejects replies makes
+  deliverability worse.
 
-Points d'attention :
-- **Teams** : les Office 365 Connectors (`webhook.office.com`) sont retirés depuis mai 2026.
-  On poste une **Adaptive Card** au trigger Workflows « When a Teams webhook request is received ».
-  Retry sur 429 et 5xx (3 tentatives), pas de retry sur 400/404.
-- **Mail** : désactivé tant que `SMTP_HOST` et `MAIL_TO` sont vides. Un VPS nu qui envoie
-  du mail direct finit en spam : il faut SPF + DKIM + DMARC, et de préférence un relais (Brevo, Resend).
-  Un `noreply@` qui n'accepte pas de réponse dégrade encore la délivrabilité.
+### Grouping
 
-### Regroupement
-
-Une vague éditeur est **un message, pas N lignes** :
+One advisory wave is **one message, not N lines**:
 
 ```
 P0 TEAMVIEWER : 1 faille critique — correctif 15.84.7, 15.64.12, 14.7.48883
 P1 PHP : 7 failles critiques — correctif 8.5.13, 8.4.28, 8.3.37
 ```
 
-Mesuré sur la base réelle : 8 alertes fraîches → **2 messages**.
+Measured on the real database: 8 fresh alerts produce **2 messages**. Fixed versions
+come from the `lessThan` ranges of the CVE v5 record; the version cited by the most
+products wins, because TeamViewer also lists point builds like 15.84.3xx that are not
+the general fix.
 
-Les versions de correctif sont déduites des plages `lessThan` de la CVE v5 (la version
-citée par le plus de produits, pas la version affectée).
+## Getting a Teams webhook (2 minutes)
 
-## Sécurité
-
-Lecture publique, **écriture protégée** : `PUT /inventory` et `POST /notify/test` exigent
-le header `X-Admin-Token` égal à `ADMIN_PASSWORD`. Si `ADMIN_PASSWORD` est vide,
-l'écriture renvoie 503 au lieu de s'ouvrir. Une page qui écrit en base sans protection
-se fait scanner en 48 h.
-
-## Récupérer le webhook Teams (2 minutes)
-
-Les webhooks « Office 365 Connector » n'existent plus (retirés en mai 2026). Il faut passer
-par l'application **Workflows** de Teams :
-
-1. Dans Teams, ouvrir le canal qui doit recevoir les alertes.
-2. Cliquer sur `···` (Autres options) à côté du nom du canal, puis **Workflows**.
-3. Chercher le modèle **« Publier dans un canal lorsqu'une demande de webhook est reçue »**
-   (en anglais : *Post to a channel when a webhook request is received*).
-4. Choisir le canal, donner un nom (ex. `Gardiave`), puis **Suivant** / **Ajouter un workflow**.
-5. Teams affiche une **URL de webhook** (`https://prod-XX.west europe.logic.azure.com/workflows/...`).
-   La copier tout de suite : elle n'est plus réaffichée en entier.
-6. La mettre dans `.env` :
+1. In Teams, open the target channel.
+2. Click `...` next to the channel name, then **Workflows**.
+3. Search for the template **"Post to a channel when a webhook request is received"**
+   (French: « Publier dans un canal lorsqu'une demande de webhook est reçue »).
+4. Pick the channel, name it (for example `Gardiave`), then **Next** / **Add workflow**.
+5. Teams shows a webhook URL (`https://prod-XX.westeurope.logic.azure.com/workflows/...`).
+   Copy it immediately, it is not shown in full again.
+6. Put it in `.env`:
 
 ```bash
 TEAMS_WEBHOOK_URL=https://prod-XX.../workflows/...
 NOTIFY_CHANNELS=teams
 ```
 
-7. Redémarrer et tester :
+7. Restart and test:
 
 ```bash
 sudo docker compose -p gardiave up -d
 curl -X POST http://127.0.0.1:8080/notify/test -H "X-Admin-Token: $ADMIN_PASSWORD"
 ```
 
-Le message de test arrive dans le canal. Si tu obtiens `HTTP 202` côté serveur, c'est livré.
+A `202` from the server means the card was accepted.
+
+## Security
+
+Public read, **protected write**: `PUT /inventory` and `POST /notify/test` require the
+`X-Admin-Token` header to equal `ADMIN_PASSWORD`. If `ADMIN_PASSWORD` is empty, writes
+return 503 instead of opening up. A page that writes to a database without protection
+gets scanned within days.
+
+The container binds to `127.0.0.1` only. Exposing it publicly should go through a
+reverse proxy with TLS, never a direct port mapping.
 
 ## API
 
 `GET /health` · `GET /technos?q=` · `GET|PUT /inventory` · `GET /alerts?grouped=1`
 · `GET /runs` · `GET /cve/{id}` · `GET /notify/channels` · `POST /notify/test` · `GET /docs`
 
-## Reste à faire
+## Data sources
 
-- UI React : livrée (`ui/`, Vite + TanStack Virtual, 3 écrans, build multi-étapes Docker).
-- Webhook Teams réel de bout en bout (testé ici contre un faux serveur local).
-- RSS éditeurs, feed NVD 2025, implémentation OSV testée mais pas encore branchée sur un vrai inventaire de libs.
-- Migration Azure quand le DSI valide (le compose est déjà portable).
+All free, most without a key (verified 2026-12-13):
+
+| Source | Role | Volume at check time |
+|---|---|---|
+| NVD annual gzip feeds | catalogue, CVSS, CPE | 109,620 CVEs for 2026, 34,226 `vendor:product` pairs |
+| CISA KEV (JSON) | active exploitation | 1,826 entries |
+| FIRST EPSS (bulk + API) | exploitation probability | 425,631 scores |
+| CVE v5 API | affected versions, vendor advisory | per CVE |
+| OSV.dev | libraries by ecosystem and version | per package |
+
+NVD API 2.0 rate limits are per rolling 30 s (5 requests without a key, 50 with a free
+key); the gzipped feeds are not rate limited, so bulk stays on the feeds and the API is
+used for single-CVE enrichment.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest -q          # 233 tests
+.venv/bin/python -m coverage run --source=app -m pytest -q
+.venv/bin/python -m coverage report    # 90 %
+```
+
+| Suite | What it covers |
+|---|---|
+| `test_acceptance.py` | real CVE v5 records and real EPSS scores: TeamViewer in P0, the November PHP wave in P1, PHP2Shell in P0 via KEV, idempotence, novelty gate, FrankenPHP excluded from `php` |
+| `test_scoring*.py` | every rule at its exact threshold (0.899 vs 0.9, CVSS 10 fresh vs mature), signal combinations, score ordering |
+| `test_ingest.py` | NVD gzip and plain feeds, Rejected filtering, CPE extraction, KEV, CVE v5 enrichment, EPSS bulk, catalogue build |
+| `test_notify*.py` | grouping, fixed versions, all four channels against a real local HTTP server, retries on 429/500, no retry on 404, one broken channel not blocking others, mail rendering |
+| `test_api.py` | every route, auth (401/503/200), pagination, grouping, inventory replacement, OpenAPI |
+| `test_osv_scheduler.py` | OSV parsing and normalisation, HIGH floor to P1, scheduler reading the inventory table with env fallback |
+| `test_cli.py` | each subcommand, dry-run, persist, backfill |
+| `test_util.py`, `test_db.py` | normalisation (including accents), CPE parsing, dates, schema, upserts, uniqueness |
+
+## Screenshots
+
+| Alerts | Inventory |
+|---|---|
+| ![Alerts](docs/alerts.png) | ![Inventory](docs/inventory.png) |
+
+![Run history](docs/runs.png)
+
+## Project layout
+
+```
+app/
+  api.py        FastAPI routes and auth
+  pipeline.py   matching, scoring, grouping, cycle
+  scoring.py    P0/P1/P2 rules
+  ingest.py     KEV, NVD, EPSS, CVE v5 loaders
+  osv.py        library advisories
+  scheduler.py  internal cron
+  notify/       gateway and channels
+  db.py         SQLite schema
+ui/             React + Vite front end
+tests/          pytest suite
+```
+
+## Roadmap
+
+- Vendor RSS advisories (including TeamViewer bulletins not covered by CVE yet).
+- Ingest the 2025 NVD feed for older technologies.
+- Persisted last-seen state as a complement to the fixed novelty window.
+- Move to the employer's cloud once validated (the compose file is already portable).

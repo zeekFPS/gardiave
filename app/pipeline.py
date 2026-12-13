@@ -3,7 +3,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from . import config, db, ingest, scoring, teams, util
+from . import config, db, ingest, scoring, util
 
 
 def _log(msg):
@@ -452,6 +452,12 @@ def osv_alerts(watch, now=None):
                 "enriched": 1,
             }
             priority, reasons = scoring.score(cve, now=now)
+            # Une dependance qu on execute, avec un avis HIGH ou CRITICAL, merite
+            # au moins le recap : le bareme CVSS general (P1 >= 9.0) la laisserait
+            # en P2, donc invisible. On plancher a P1 pour les avis graves.
+            if priority == scoring.P2 and (vuln.get("severity") or "").upper() in ("HIGH", "CRITICAL"):
+                priority = scoring.P1
+                reasons = reasons + ["avis OSV %s sur une dependance" % vuln.get("severity")]
             out.append({**cve, "priority": priority, "reasons": reasons,
                         "value": scoring.score_value(cve, priority),
                         "technos": [label]})

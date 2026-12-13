@@ -1,6 +1,7 @@
 """Utilitaires : normalisation des noms, parsing CPE, HTTP poli."""
 import json
 import re
+import unicodedata
 import time
 from datetime import datetime, timezone
 
@@ -12,10 +13,16 @@ _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 
 def normalize(value):
-    """Nom de vendor/produit comparable : minuscules, alnum, separateur unique."""
+    """Nom de vendor/produit comparable : minuscules, alnum, separateur unique.
+
+    Les accents sont replies avant la normalisation (`Société Générale` ->
+    `societe_generale`) : un vendor accentue ne doit pas devenir une chaine vide.
+    """
     if value is None:
         return ""
     text = str(value).strip().lower()
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = text.replace("&", " and ")
     text = _NON_ALNUM.sub("_", text).strip("_")
     return text

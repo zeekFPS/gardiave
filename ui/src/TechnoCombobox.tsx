@@ -59,7 +59,6 @@ export function TechnoCombobox({ watched, onToggle }: Props) {
       setLoading(false);
     }
   };
-
   // Chargement pagine au fil du scroll : on ne charge que ce qu'on approche.
   const virtualItems = virtualizer.getVirtualItems();
   const lastVisible = virtualItems[virtualItems.length - 1];
@@ -89,8 +88,12 @@ export function TechnoCombobox({ watched, onToggle }: Props) {
             {virtualItems.map((row) => {
               const techno = items[row.index];
               if (!techno) return null;
+              // Par defaut on coche le VENDOR (option A) : c'est ce qui attrape une
+              // CVE rattachee a n'importe lequel de ses produits, comme TeamViewer
+              // (full_client, host, quick_support...). Le bouton "ce produit"
+              // restreint a un seul couple vendor:produit.
               const label = `${techno.vendor}:${techno.product}`;
-              const checked = watched.includes(techno.vendor) || watched.includes(label);
+              const checked = watched.includes(techno.vendor);
               return (
                 <label
                   key={techno.id}
@@ -107,6 +110,18 @@ export function TechnoCombobox({ watched, onToggle }: Props) {
                   <input type="checkbox" checked={checked} onChange={() => onToggle(techno.vendor)} />
                   <span className="vendor">{techno.vendor}</span>
                   <span className="product">{techno.product}</span>
+                  <button
+                    type="button"
+                    className="vendor-all"
+                    title={`Surveiller uniquement ${label}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onToggle(label);
+                    }}
+                  >
+                    ce produit
+                  </button>
                   <span className="sources">{techno.sources}</span>
                 </label>
               );

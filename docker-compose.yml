@@ -5,8 +5,9 @@ services:
     env_file:
       - .env
     ports:
-      # 8000 et 10000 sont deja pris sur le VPS : on expose 8080
-      - "8080:8080"
+      # Port ferme a l'exterieur : accessible seulement depuis le VPS (localhost).
+      # Pour exposer un jour, passer par un reverse proxy avec TLS, pas en direct.
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./data:/app/data
     restart: unless-stopped
