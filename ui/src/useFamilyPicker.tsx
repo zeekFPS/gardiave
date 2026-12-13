@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { getFamilies, getToken, setToken, toggleFamily } from "./api";
+import { useEffect, useState } from "react";
+import { getFamilies, getInventory, getToken, setToken, toggleFamily } from "./api";
 import type { Family } from "./types";
 
 /**
@@ -49,7 +49,14 @@ export function useFamilyPicker() {
     }
   };
 
-  const watchedCount = useMemo(() => families.filter((f) => f.watched).length, [families]);
+  // Le compteur vient de l'inventaire reel, pas de la page courante : la grille
+  // est paginee, donc sommer les familles chargees donne un chiffre faux.
+  const [watchedCount, setWatchedCount] = useState(0);
+  useEffect(() => {
+    getInventory()
+      .then((inv) => setWatchedCount(inv.technos.length))
+      .catch(() => setWatchedCount(0));
+  }, []);
 
   return {
     families, categories, query, setQuery, loading, error,

@@ -131,7 +131,7 @@ export function ChannelsView() {
 
       <div className="channel-grid">
         {channels.map((channel) => (
-          <article key={channel.key} className={channel.linked ? "channel linked" : "channel"}>
+          <article key={channel.key} className={`channel${channel.key === "mail" ? " email-channel" : ""}${channel.linked ? " linked" : ""}`}>
             <header>
               <span className="channel-logo">{ICONS[channel.key]}</span>
               <div>
