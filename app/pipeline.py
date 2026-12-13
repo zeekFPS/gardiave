@@ -1,9 +1,12 @@
 """Selection des CVE qui touchent une techno surveillee, scoring, alerte idempotente."""
 import json
+import logging
 import sys
 from datetime import datetime, timezone
 
 from . import config, db, ingest, scoring, util
+
+log = logging.getLogger(__name__)
 
 
 def _log(msg):
@@ -390,13 +393,24 @@ def mark_notified(con, alerts, now=None):
     return len(ids)
 
 
-def run_cycle(con, watch, dry_run=False, now=None):
-    """Un cycle complet : evaluation + persistance + push via le gateway."""
+def run_cycle(con, watch, dry_run=False, now=None, refresh_sources=False):
+    """Un cycle complet : rafraichissement des flux, evaluation, push.
+
+    `refresh_sources` telecharge le feed NVD recent (3 Mo, 8 400 CVE) avant
+    d'evaluer : sans ca, un cron horaire relit une base figee a l'installation.
+    """
+    from . import incremental
     from .notify import build_gateway
-    from . import osv  # noqa: F401 - importe pour osv_alerts via le module
 
     now = now or util.now_utc()
     started = util.iso(now)
+    refreshed = 0
+    if refresh_sources:
+        try:
+            path = incremental.fetch_recent()
+            refreshed = incremental.ingest_recent(con, path)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("rafraichissement du feed recent en echec : %r", exc)
     technos = resolve_technos(con, watch)
     alerts = evaluate(con, technos, now=now, enrich=True)
     # Les libs (npm:lodash@4.17.15) ne sont pas dans le CPE NVD : OSV les couvre.
@@ -415,7 +429,7 @@ def run_cycle(con, watch, dry_run=False, now=None):
              "P0": sum(1 for a in alerts if a["priority"] == "P0"),
              "P1": sum(1 for a in alerts if a["priority"] == "P1"),
              "P2": sum(1 for a in alerts if a["priority"] == "P2"),
-             "created": created, "historical_skipped": skipped,
+             "created": created, "historical_skipped": skipped, "refreshed": refreshed,
              "groups": len(groups), "pushed": sum(1 for r in receipts if r.ok),
              "receipts": [r.to_dict() for r in receipts], "dry_run": dry_run}
     con.execute("INSERT INTO runs (started_at, finished_at, stats) VALUES (?,?,?)",

@@ -172,8 +172,9 @@ def test_job_appelle_run_cycle(monkeypatch, tmp_path):
     monkeypatch.setattr(cfg, "DB_PATH", tmp_path / "sched.db")
     appels = {}
     monkeypatch.setattr(scheduler.pipeline, "run_cycle",
-                        lambda con, technos, dry_run=False: (appels.update(
-                            {"technos": technos, "dry_run": dry_run}) or ([], {})))
+                        lambda con, technos, dry_run=False, refresh_sources=False: (appels.update(
+                            {"technos": technos, "dry_run": dry_run,
+                             "refresh": refresh_sources}) or ([], {})))
     con = db.connect(cfg.DB_PATH)
     db.init_db(con)
     con.execute("INSERT INTO inventory (techno) VALUES ('php')")

@@ -35,6 +35,8 @@ as P0.
 | **Grouping by technology** (7 PHP CVEs become one message) | done |
 | **Fixed versions extracted** from `lessThan` ranges ("fixed in 15.84.7") | done |
 | **OSV** for libraries (`npm:lodash@4.17.15`, `pypi:requests@2.2`) | done |
+| **Incremental refresh** (NVD `recent` feed, GitHub advisories) | done |
+| **Family grouping** for the picker (Microsoft Office ≠ Microsoft Windows) | done |
 | API: inventory, notify channels, notify test, grouped alerts | done |
 | React UI: alerts, inventory picker, run history | done |
 
@@ -197,6 +199,8 @@ All free, most without a key (verified 2026-12-13):
 
 | Source | Role | Volume at check time |
 |---|---|---|
+| NVD `recent` feed | hourly refresh, 3 MB gzipped | 8,516 CVEs (2026-12-13) |
+| GitHub advisories (GHSA) | package ecosystems, 60 req/h unauthenticated | 100 per page |
 | NVD annual gzip feeds | catalogue, CVSS, CPE | 109,620 CVEs for 2026, 34,226 `vendor:product` pairs |
 | CISA KEV (JSON) | active exploitation | 1,826 entries |
 | FIRST EPSS (bulk + API) | exploitation probability | 425,631 scores |
@@ -249,6 +253,27 @@ app/
 ui/             React + Vite front end
 tests/          pytest suite
 ```
+
+## The picker: one checkbox per family, never per version
+
+`Oracle` publishes 346 Vulners couples; `microsoft` carries 678 (Office, Windows,
+Exchange, Copilot, Azure). A checkbox per raw vendor is unusable, and a checkbox per
+version is bookkeeping nobody does.
+
+Gardiave groups the catalogue into **families** (`app/families.py`): a curated table of
+regexes maps `vendor + product` onto a readable name — *Microsoft Office*, *Microsoft
+Windows*, *PHP*, *Apache HTTP Server* — and everything unmatched falls back to the
+canonical vendor with corporate suffixes stripped (`microsoft_corporation` →
+*microsoft*). Checking **PHP** writes **72 vendors** into the inventory at once, which is
+what you actually want: `php`, `php_group`, FrankenPHP, PHPMailer, the SDKs publishing
+under that name.
+
+Measured on the real catalogue: **10,620 families** covering 34,226 couples; the 11
+categories split them 1,070 clients / 2,607 web / 4,498 industrial-IoT and so on.
+
+Performance note: computing families live took 38 s per request (34,226 classifications
+plus 70 regexes). It is now cached by catalogue size and prewarmed in a background thread
+at startup: **0.25 s** on the first request.
 
 ## Roadmap
 

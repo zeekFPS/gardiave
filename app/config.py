@@ -37,6 +37,13 @@ EPSS_BULK_URL = os.environ.get("EPSS_BULK_URL", "https://epss.empiricalsecurity.
 EPSS_API_URL = os.environ.get("EPSS_API_URL", "https://api.first.org/data/v1/epss")
 CVE_API_URL = os.environ.get("CVE_API_URL", "https://cveawg.mitre.org/api/cve/{cve}")
 OSV_API_URL = os.environ.get("OSV_API_URL", "https://api.osv.dev/v1/query")
+NVD_RECENT_URL = os.environ.get(
+    "NVD_RECENT_URL", "https://nvd.nist.gov/feeds/json/cve/2.0/nvdcve-2.0-recent.json.gz")
+GH_ADVISORIES_URL = os.environ.get(
+    "GH_ADVISORIES_URL", "https://api.github.com/advisories")
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
+# 1 = le cron telecharge le feed NVD recent a chaque cycle (recommande).
+REFRESH_SOURCES = os.environ.get("REFRESH_SOURCES", "1") in ("1", "true", "True")
 
 # Scoring
 EPSS_P0 = float(os.environ.get("EPSS_P0", "0.9"))

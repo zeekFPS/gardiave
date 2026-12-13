@@ -38,7 +38,10 @@ def _job():
         if not technos:
             log.warning("aucune techno surveillee (inventaire vide et WATCH_TECHNOS vide)")
             return
-        _, stats = pipeline.run_cycle(con, technos, dry_run=config.DRY_RUN)
+        # On rafraichit les flux a chaque cycle : sinon le cron relit une base
+        # figee depuis l'installation et ne voit aucune CVE nouvelle.
+        _, stats = pipeline.run_cycle(con, technos, dry_run=config.DRY_RUN,
+                                      refresh_sources=config.REFRESH_SOURCES)
         log.info("cycle termine : %s", stats)
     except Exception:  # noqa: BLE001
         log.exception("cycle en echec")
