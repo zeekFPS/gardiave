@@ -42,6 +42,51 @@ const ICONS: Record<string, ReactElement> = {
   ),
 };
 
+/** Tuto par canal : les etapes reelles, verifiees sur la doc officielle. */
+const TUTORIAL: Record<string, { steps: string[]; note?: string }> = {
+  teams: {
+    steps: [
+      "Ouvre le canal Teams qui doit recevoir les alertes.",
+      "Clique sur « … » à droite du nom du canal, puis « Workflows ».",
+      "Cherche le modèle « Publier dans un canal lorsqu'une demande de webhook est reçue ».",
+      "Choisis le canal, donne un nom (Gardiave), puis « Suivant » et « Ajouter un workflow ».",
+      "Teams affiche une URL https://prod-XX.westeurope.logic.azure.com/workflows/… Copie-la tout de suite.",
+      "Colle-la ci-dessus, clique « Lier », puis « Tester » : la carte doit arriver dans le canal.",
+    ],
+    note: "Les anciens webhooks « Office 365 Connector » n'existent plus depuis mai 2026 : c'est bien Workflows, pas un connecteur.",
+  },
+  slack: {
+    steps: [
+      "Ouvre https://api.slack.com/apps et crée une app (ou ouvre-en une).",
+      "Dans le menu, va sur « Incoming Webhooks » et active l'option.",
+      "Clique « Add New Webhook to Workspace », choisis le canal destinataire, autorise.",
+      "Slack affiche une URL https://hooks.slack.com/services/T…/B…/xxx. Copie-la.",
+      "Colle-la ci-dessus, clique « Lier », puis « Tester ».",
+    ],
+    note: "L'URL donne le droit d'écrire dans ce canal : traite-la comme un mot de passe.",
+  },
+  discord: {
+    steps: [
+      "Dans Discord, ouvre les paramètres du salon (icône engrenage).",
+      "Va dans « Intégrations » puis « Webhooks » et clique « Nouveau webhook ».",
+      "Donne-lui un nom (Gardiave), choisis le salon, puis « Copier l'URL du webhook ».",
+      "C'est l'option la plus rapide : aucun compte d'entreprise n'est nécessaire.",
+      "Colle-la ci-dessus, clique « Lier », puis « Tester ».",
+    ],
+    note: "Si tu veux juste prouver que le gateway fonctionne, c'est ce canal qui prend trente secondes.",
+  },
+  mail: {
+    steps: [
+      "Choisis un relais SMTP : Brevo (300 mails/jour gratuits) ou Resend.",
+      "Renseigne SMTP_HOST, SMTP_PORT, SMTP_USER et SMTP_PASSWORD dans le fichier .env.",
+      "Mets l'adresse expéditrice dans MAIL_FROM et le destinataire dans MAIL_TO.",
+      "Ajoute SPF, DKIM et DMARC sur ton domaine, sinon les mails partent en spam.",
+      "Redémarre le conteneur : docker compose -p gardiave up -d.",
+    ],
+    note: "Un serveur nu qui envoie du mail direct est presque toujours classé en spam. Le relais n'est pas optionnel.",
+  },
+};
+
 export function ChannelsView() {
   const { tokenOk, tokenField } = useTokenGate();
   const [channels, setChannels] = useState<ChannelInfo2[]>([]);
@@ -49,6 +94,7 @@ export function ChannelsView() {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
+  const [openTutorial, setOpenTutorial] = useState<string | null>(null);
 
   const load = () =>
     getChannels2()
@@ -160,6 +206,44 @@ export function ChannelsView() {
           </article>
         ))}
       </div>
+
+      <section className="tutorial">
+        <h3>Comment connecter chaque canal</h3>
+        <p className="muted">
+          Quatre étapes en moyenne. L'URL du webhook est un secret : elle permet d'écrire
+          dans le canal, Gardiave la chiffre en base et ne la réaffiche jamais.
+        </p>
+        <div className="tutorial-list">
+          {channels.map((channel) => {
+            const tuto = TUTORIAL[channel.key];
+            if (!tuto) return null;
+            const open = openTutorial === channel.key;
+            return (
+              <article key={channel.key} className={open ? "tuto-item open" : "tuto-item"}>
+                <button className="tuto-head" onClick={() => setOpenTutorial(open ? null : channel.key)}>
+                  <span className="channel-logo small">{ICONS[channel.key]}</span>
+                  <span className="tuto-name">{channel.label}</span>
+                  <span className="tuto-count">{tuto.steps.length} étapes</span>
+                  <span className="tuto-chevron">{open ? "−" : "+"}</span>
+                </button>
+                {open && (
+                  <div className="tuto-body">
+                    <ol>
+                      {tuto.steps.map((step, index) => (
+                        <li key={step}>
+                          <span className="tuto-num">{index + 1}</span>
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ol>
+                    {tuto.note && <p className="tuto-note">{tuto.note}</p>}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }
