@@ -95,6 +95,34 @@ le header `X-Admin-Token` égal à `ADMIN_PASSWORD`. Si `ADMIN_PASSWORD` est vid
 l'écriture renvoie 503 au lieu de s'ouvrir. Une page qui écrit en base sans protection
 se fait scanner en 48 h.
 
+## Récupérer le webhook Teams (2 minutes)
+
+Les webhooks « Office 365 Connector » n'existent plus (retirés en mai 2026). Il faut passer
+par l'application **Workflows** de Teams :
+
+1. Dans Teams, ouvrir le canal qui doit recevoir les alertes.
+2. Cliquer sur `···` (Autres options) à côté du nom du canal, puis **Workflows**.
+3. Chercher le modèle **« Publier dans un canal lorsqu'une demande de webhook est reçue »**
+   (en anglais : *Post to a channel when a webhook request is received*).
+4. Choisir le canal, donner un nom (ex. `Gardiave`), puis **Suivant** / **Ajouter un workflow**.
+5. Teams affiche une **URL de webhook** (`https://prod-XX.west europe.logic.azure.com/workflows/...`).
+   La copier tout de suite : elle n'est plus réaffichée en entier.
+6. La mettre dans `.env` :
+
+```bash
+TEAMS_WEBHOOK_URL=https://prod-XX.../workflows/...
+NOTIFY_CHANNELS=teams
+```
+
+7. Redémarrer et tester :
+
+```bash
+sudo docker compose -p gardiave up -d
+curl -X POST http://127.0.0.1:8080/notify/test -H "X-Admin-Token: $ADMIN_PASSWORD"
+```
+
+Le message de test arrive dans le canal. Si tu obtiens `HTTP 202` côté serveur, c'est livré.
+
 ## API
 
 `GET /health` · `GET /technos?q=` · `GET|PUT /inventory` · `GET /alerts?grouped=1`

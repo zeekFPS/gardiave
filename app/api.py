@@ -177,6 +177,10 @@ def create_app():
 
     # ---- UI --------------------------------------------------------------
     if UI_DIST.exists():
+        # Vite sort index.html + assets/ : le HTML est servi sur /, les fichiers
+        # statiques sur /assets (base "./" dans vite.config.ts).
+        if (UI_DIST / "assets").exists():
+            app.mount("/assets", StaticFiles(directory=str(UI_DIST / "assets")), name="assets")
         app.mount("/app", StaticFiles(directory=str(UI_DIST), html=True), name="ui")
 
         @app.get("/")
