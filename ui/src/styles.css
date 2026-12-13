@@ -437,3 +437,42 @@ main { flex: 1; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* --- bloc "deja dans le perimetre" --------------------------------------- */
+
+.b-watched {
+  border: 1px solid var(--phosphor-dim);
+  border-radius: 3px;
+  padding: 10px 12px;
+  margin: 14px 0 10px;
+  background: rgba(126, 231, 135, 0.03);
+}
+.b-watched h3 {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--phosphor);
+}
+.b-watched-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.b-watched-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--ink-1);
+  border: 1px solid var(--phosphor-dim);
+  border-radius: 2px;
+  padding: 3px 8px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--fg);
+}
+.b-watched-item:hover { border-color: var(--alert); color: var(--alert); }
+.b-watched-item:hover .b-watched-x { color: var(--alert); }
+.b-watched-x { color: var(--phosphor); font-family: var(--mono); }
+.b-watched-item em { font-family: var(--mono); font-style: normal; color: var(--fg-faint); font-size: 10px; }
+
+.b-section summary.full .b-cat { color: var(--phosphor); }
+.b-section summary.full .b-letter { border-color: var(--phosphor); color: var(--phosphor); }

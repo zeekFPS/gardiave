@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { AlertsView } from "./AlertsView";
 import { RunsView } from "./RunsView";
-import VariantA from "./VariantA";
 import VariantB from "./VariantB";
 import { useFamilyPicker } from "./useFamilyPicker";
 
 type Tab = "alerts" | "watch" | "runs";
-type Variant = "A" | "B";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "alerts", label: "alertes" },
@@ -14,20 +12,9 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "runs", label: "historique" },
 ];
 
-function readVariant(): Variant {
-  const stored = localStorage.getItem("gardiave-variant");
-  return stored === "B" ? "B" : "A";
-}
-
 export default function App() {
   const [tab, setTab] = useState<Tab>("watch");
-  const [variant, setVariant] = useState<Variant>(readVariant);
   const picker = useFamilyPicker();
-
-  const choose = (next: Variant) => {
-    localStorage.setItem("gardiave-variant", next);
-    setVariant(next);
-  };
 
   return (
     <div className="app">
@@ -47,15 +34,12 @@ export default function App() {
           ))}
         </nav>
         <div className="variant-switch">
-          <span>variante</span>
-          <button className={variant === "A" ? "on" : ""} onClick={() => choose("A")}>A</button>
-          <button className={variant === "B" ? "on" : ""} onClick={() => choose("B")}>B</button>
+          <span>{picker.watchedCount > 0 ? `${picker.watchedCount} famille${picker.watchedCount > 1 ? "s" : ""} cochée${picker.watchedCount > 1 ? "s" : ""}` : "périmètre vide"}</span>
         </div>
       </header>
       <main>
         {tab === "alerts" && <AlertsView />}
-        {tab === "watch" && variant === "A" && <VariantA state={picker} />}
-        {tab === "watch" && variant === "B" && <VariantB state={picker} />}
+        {tab === "watch" && <VariantB state={picker} />}
         {tab === "runs" && <RunsView />}
       </main>
     </div>

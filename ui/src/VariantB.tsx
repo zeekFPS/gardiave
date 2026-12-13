@@ -35,6 +35,11 @@ function Chip({ family, state }: { family: Family; state: PickerState }) {
 }
 
 export default function VariantB({ state }: { state: PickerState }) {
+  const watchedList = useMemo(
+    () => state.families.filter((f) => f.watched).sort((a, b) => b.count - a.count),
+    [state.families]
+  );
+
   const grouped = useMemo(() => {
     const map: Record<string, Family[]> = {};
     for (const family of state.families) {
@@ -52,8 +57,14 @@ export default function VariantB({ state }: { state: PickerState }) {
         <div className="b-title">
           <h2>Ce que je surveille</h2>
           <p className="b-summary">
-            <strong>{state.watchedCount}</strong> famille{state.watchedCount > 1 ? "s" : ""} cochée
-            {state.watchedCount > 1 ? "s" : ""} sur {state.families.length.toLocaleString("fr-FR")}
+            <strong>{state.watchedCount}</strong> famille{state.watchedCount > 1 ? "s" : ""} sur{" "}
+            {state.families.length.toLocaleString("fr-FR")}
+            {state.watchedCount > 0 && (
+              <>
+                {" · "}
+                {watchedList.reduce((n, f) => n + f.count, 0).toLocaleString("fr-FR")} technos couvertes
+              </>
+            )}
           </p>
         </div>
         <div className="b-controls">
@@ -70,14 +81,35 @@ export default function VariantB({ state }: { state: PickerState }) {
       {state.error && <p className="error">{state.error}</p>}
       {state.loading && <p className="muted">Chargement…</p>}
 
+      {watchedList.length > 0 && (
+        <section className="b-watched">
+          <h3>Déjà dans le périmètre</h3>
+          <div className="b-watched-list">
+            {watchedList.map((family) => (
+              <button
+                key={family.key}
+                className="b-watched-item"
+                onClick={() => state.toggle(family)}
+                title="Retirer du périmètre"
+              >
+                <span className="b-watched-x">×</span>
+                {family.label}
+                <em>{family.count}</em>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="b-sections">
         {state.categories.map((cat) => {
           const items = grouped[cat.key] ?? [];
           if (!items.length) return null;
           const watched = items.filter((f) => f.watched).length;
+          const full = items.length > 0 && watched === items.length;
           return (
             <details key={cat.key} className="b-section" open={watched > 0}>
-              <summary>
+              <summary className={full ? "full" : undefined}>
                 <span className="b-letter">{LETTER[cat.key] ?? "·"}</span>
                 <span className="b-cat">{cat.label}</span>
                 <span className="b-cat-meta">
