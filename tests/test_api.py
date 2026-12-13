@@ -174,12 +174,17 @@ def test_runs_parse_le_stats(client, tmp_path, monkeypatch):
     assert items[0]["stats"]["candidates"] == 132
 
 
-def test_index_sans_build_renvoie_un_json(client):
-    """Sans ui/dist, la racine decrit le service au lieu de renvoyer une 404."""
+def test_index_repond_selon_presence_du_build(client):
+    """Avec ui/dist la racine sert le SPA, sans build elle decrit le service."""
+    from app.api import UI_DIST
+
     resp = client.get("/")
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["service"] == "gardiave"
+    if UI_DIST.exists():
+        assert "Gardiave" in resp.text
+        assert "text/html" in resp.headers["content-type"]
+    else:
+        assert resp.json()["service"] == "gardiave"
 
 
 def test_openapi_disponible(client):
