@@ -63,6 +63,8 @@ ONLY_NEW_ALERTS = os.environ.get("ONLY_NEW_ALERTS", "1") in ("1", "true", "True"
 SCHEDULE_HOURS = os.environ.get("SCHEDULE_HOURS", "8-20")
 SCHEDULE_DAYS = os.environ.get("SCHEDULE_DAYS", "mon-fri")
 SCHEDULE_TZ = os.environ.get("SCHEDULE_TZ", "Europe/Paris")
+# Frequence par defaut si rien n'est configure en base depuis l'UI.
+SCHEDULE_KEY = os.environ.get("SCHEDULE_KEY", "1h")
 NVD_SLEEP_WITHOUT_KEY = float(os.environ.get("NVD_SLEEP_WITHOUT_KEY", "6.5"))
 
 USER_AGENT = "gardiave/0.1 (+https://github.com/zeekFPS/gardiave)"

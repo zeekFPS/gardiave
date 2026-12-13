@@ -68,3 +68,16 @@ export interface FamilyPage {
   families: Family[];
   categories: { key: string; label: string; description: string; count: number }[];
 }
+
+export interface CveDetail {
+  id: string;
+  title: string | null;
+  description: string | null;
+  published: string | null;
+  cvss: number | null;
+  severity: string | null;
+  epss: number | null;
+  kev: number;
+  affected_json: string | null;
+  products: { vendor_n: string; product_n: string; source: string }[];
+}

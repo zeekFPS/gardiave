@@ -42,6 +42,11 @@ def parse_cpe(cpe):
     return parts[2], parts[3], parts[4]
 
 
+def today_iso():
+    """Date du jour en ISO, pour les horodatages d'export et de test."""
+    return datetime.now(timezone.utc).date().isoformat()
+
+
 def now_utc():
     return datetime.now(timezone.utc)
 

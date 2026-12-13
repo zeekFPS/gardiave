@@ -143,9 +143,38 @@ def test_watch_list_vide(con, monkeypatch):
 
 def test_scheduler_a_un_job(monkeypatch):
     monkeypatch.setattr(config, "SCHEDULE_HOURS", "8-20")
-    sched = scheduler.build_scheduler()
+    sched = scheduler.build_scheduler("1h")
     jobs = sched.get_jobs()
     assert len(jobs) == 1 and jobs[0].id == "collecte"
+
+
+def test_trigger_intervalle_sous_l_heure():
+    trigger = scheduler.build_trigger("1m")
+    assert trigger.interval.total_seconds() == 60
+
+
+def test_trigger_cron_au_dela():
+    trigger = scheduler.build_trigger("1d")
+    assert "hour='8'" in str(trigger) or "hour=8" in str(trigger)
+
+
+def test_business_hours():
+    """Un intervalle de 1 min ne doit pas reveiller la nuit."""
+    from datetime import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    class FakeNow(dt):
+        @classmethod
+        def now(cls, tz=None):
+            return dt(2026, 12, 14, 3, 0, tzinfo=ZoneInfo("Europe/Paris"))
+
+    import app.scheduler as sch
+    real = sch.datetime
+    sch.datetime = FakeNow
+    try:
+        assert sch.business_hours_now() is False
+    finally:
+        sch.datetime = real
 
 
 def test_osv_high_plancher_a_p1(monkeypatch):
@@ -180,7 +209,14 @@ def test_job_appelle_run_cycle(monkeypatch, tmp_path):
     con.execute("INSERT INTO inventory (techno) VALUES ('php')")
     con.commit()
     con.close()
-    scheduler._job()
+    import app.scheduler as sch
+    monkey_ok = True
+    original = sch.business_hours_now
+    sch.business_hours_now = lambda: True
+    try:
+        sch._job()
+    finally:
+        sch.business_hours_now = original
     assert appels["technos"] == ["php"]
     assert appels["dry_run"] == cfg.DRY_RUN
 
@@ -195,7 +231,14 @@ def test_job_ne_fait_rien_sans_techno(monkeypatch, tmp_path):
     con = db.connect(cfg.DB_PATH)
     db.init_db(con)
     con.close()
-    scheduler._job()
+    import app.scheduler as sch
+    monkey_ok = True
+    original = sch.business_hours_now
+    sch.business_hours_now = lambda: True
+    try:
+        sch._job()
+    finally:
+        sch.business_hours_now = original
     assert appels == []
 
 
@@ -212,4 +255,11 @@ def test_job_avale_les_exceptions(monkeypatch, tmp_path):
     con.execute("INSERT INTO inventory (techno) VALUES ('php')")
     con.commit()
     con.close()
-    scheduler._job()  # ne doit pas lever
+    import app.scheduler as sch
+    monkey_ok = True
+    original = sch.business_hours_now
+    sch.business_hours_now = lambda: True
+    try:
+        sch._job()
+    finally:
+        sch.business_hours_now = original  # ne doit pas lever

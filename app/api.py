@@ -2,18 +2,27 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
+import threading
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, db
+from . import (advisories, channels, config, db, detect, export, pipeline,
+               scheduler, tracking, util)
 
 APP_DIR = Path(__file__).resolve().parent
 UI_DIST = APP_DIR.parent / "ui" / "dist"
+log = logging.getLogger(__name__)
+
+# Empeche deux cycles simultanes : le cron et le bouton "lancer maintenant"
+# peuvent tomber en meme temps, et deux cycles concurrents ecrivent les alertes
+# en double.
+_CYCLE_LOCK = threading.Lock()
 
 
 def _looks_like_garbage(vendor_n: str) -> bool:
@@ -260,6 +269,214 @@ def create_app():
         finally:
             con.close()
 
+    # ---- configuration des canaux ----------------------------------------
+    @app.get("/channels")
+    def channels_list():
+        con = db.connect()
+        try:
+            return {"channels": channels.channel_status(con)}
+        finally:
+            con.close()
+
+    @app.post("/channels/{key}", dependencies=[Depends(require_admin)])
+    def channels_set(key: str, payload: dict):
+        con = db.connect()
+        try:
+            webhook = (payload.get("webhook") or "").strip()
+            if not webhook:
+                raise HTTPException(status_code=400, detail="webhook vide")
+            if not webhook.startswith("https://"):
+                raise HTTPException(status_code=400,
+                                    detail="le webhook doit être une URL https")
+            channels.set_channel(con, key, webhook)
+            channels.apply_to_config(con)
+            return {"ok": True, "key": key, "linked": True}
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        finally:
+            con.close()
+
+    @app.delete("/channels/{key}", dependencies=[Depends(require_admin)])
+    def channels_clear(key: str):
+        con = db.connect()
+        try:
+            channels.clear_channel(con, key)
+            return {"ok": True, "key": key, "linked": False}
+        finally:
+            con.close()
+
+    @app.post("/channels/{key}/test", dependencies=[Depends(require_admin)])
+    def channels_test(key: str):
+        """Envoie une carte de test sur un seul canal et renvoie le recu."""
+        from .notify import AlertGroup, build_gateway
+
+        if key not in ("teams", "slack", "discord", "mail"):
+            raise HTTPException(status_code=404, detail="canal inconnu")
+        sample = AlertGroup(techno="gardiave", priority="P1", window_date=util.today_iso(),
+                            cves=[{"id": "CVE-0000-0000", "title": "Message de test du canal %s" % key,
+                                   "cvss": 9.0, "epss": 0.5, "reasons": ["test"],
+                                   "fixed_versions": ["1.0.1"]}])
+        receipts = build_gateway([key]).send([sample])
+        return {"key": key, "receipts": [r.to_dict() for r in receipts]}
+
+    # ---- cycle : frequence et lancement manuel ---------------------------
+    @app.get("/cycle")
+    def cycle_status():
+        import threading
+
+        con = db.connect()
+        try:
+            current = channels.get_schedule(con)
+            last = con.execute("SELECT started_at, stats FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+            import json as _json
+            return {
+                "schedule": current,
+                "schedules": [{"key": k, "label": label, "minutes": m}
+                              for k, label, m in channels.SCHEDULES],
+                "running": _CYCLE_LOCK.locked(),
+                "last_run": dict(last) | {"stats": _json.loads(last["stats"] or "{}")} if last else None,
+            }
+        finally:
+            con.close()
+
+    @app.post("/cycle/schedule", dependencies=[Depends(require_admin)])
+    def cycle_set_schedule(payload: dict):
+        con = db.connect()
+        try:
+            key = channels.set_schedule(con, (payload.get("schedule") or "").strip())
+            rescheduled = scheduler.reschedule(key)
+            return {"ok": True, "schedule": key, "rescheduled": rescheduled}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            con.close()
+
+    @app.post("/cycle/run", dependencies=[Depends(require_admin)])
+    def cycle_run(background: bool = True):
+        """Lance un cycle tout de suite, sans attendre le prochain creneau."""
+        if _CYCLE_LOCK.locked():
+            raise HTTPException(status_code=409, detail="un cycle est déjà en cours")
+
+        def _work():
+            con = db.connect()
+            try:
+                technos = scheduler.watch_list(con)
+                pipeline.run_cycle(con, technos, dry_run=config.DRY_RUN,
+                                   refresh_sources=config.REFRESH_SOURCES)
+            except Exception:  # noqa: BLE001
+                logging.getLogger("gardiave.api").exception("cycle manuel en echec")
+            finally:
+                con.close()
+
+        if background:
+            threading.Thread(target=lambda: (_CYCLE_LOCK.acquire(), _work(),
+                                             _CYCLE_LOCK.release()), daemon=True).start()
+            return {"started": True, "background": True}
+        _CYCLE_LOCK.acquire()
+        try:
+            _work()
+        finally:
+            _CYCLE_LOCK.release()
+        return {"started": True, "background": False}
+
+    # ---- suivi d'etat des alertes ----------------------------------------
+    @app.get("/tracking")
+    def tracking_status():
+        con = db.connect()
+        try:
+            tracking.ensure_rows(con)
+            return {"counts": tracking.counts(con),
+                    "statuses": [{"key": k, "label": label, "description": desc}
+                                 for k, label, desc in tracking.STATUSES],
+                    "backlog": tracking.backlog(con)}
+        finally:
+            con.close()
+
+    @app.post("/alerts/{cve_id}/status", dependencies=[Depends(require_admin)])
+    def alert_set_status(cve_id: str, payload: dict, x_admin_token: str | None = Header(default=None)):
+        con = db.connect()
+        try:
+            try:
+                return tracking.set_status(con, cve_id.upper(),
+                                           (payload.get("status") or "").strip(),
+                                           by=payload.get("by") or "admin",
+                                           note=payload.get("note") or "")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            con.close()
+
+    # ---- detection d'inventaire ------------------------------------------
+    @app.post("/inventory/detect", dependencies=[Depends(require_admin)])
+    def inventory_detect(payload: dict):
+        """Analyse un manifeste colle (requirements.txt, package.json...) et
+        propose les familles a cocher, sans rien ecrire."""
+        content = payload.get("content") or ""
+        filename = payload.get("filename") or "requirements.txt"
+        if not content.strip():
+            raise HTTPException(status_code=400, detail="contenu vide")
+        found = detect.detect(filename, content)
+        families = detect.to_families(found["packages"])
+        return {**found, "families": families, "family_count": len(families)}
+
+    @app.post("/inventory/import", dependencies=[Depends(require_admin)])
+    def inventory_import(payload: dict):
+        """Coche d'un coup les familles detectees dans un manifeste."""
+        content = payload.get("content") or ""
+        filename = payload.get("filename") or "requirements.txt"
+        found = detect.detect(filename, content)
+        families = detect.to_families(found["packages"])
+        con = db.connect()
+        try:
+            con.executemany(
+                "INSERT OR IGNORE INTO inventory (techno, added_at) VALUES (?, datetime('now'))",
+                [(f,) for f in families])
+            con.commit()
+            total = con.execute("SELECT COUNT(*) FROM inventory").fetchone()[0]
+            return {"imported": len(families), "families": families, "inventory_size": total}
+        finally:
+            con.close()
+
+    # ---- avis editeurs ---------------------------------------------------
+    @app.get("/advisories")
+    def advisories_list(limit: int = Query(50, ge=1, le=500)):
+        con = db.connect()
+        try:
+            return {"items": advisories.recent(con, limit)}
+        finally:
+            con.close()
+
+    @app.post("/advisories/refresh", dependencies=[Depends(require_admin)])
+    def advisories_refresh():
+        con = db.connect()
+        try:
+            return {"totals": advisories.refresh_all(con)}
+        finally:
+            con.close()
+
+    # ---- export ----------------------------------------------------------
+    @app.get("/export.md")
+    def export_markdown():
+        con = db.connect()
+        try:
+            body = export.build_markdown(con)
+        finally:
+            con.close()
+        return Response(content=body, media_type="text/markdown",
+                        headers={"Content-Disposition":
+                                 'attachment; filename="gardiave-rapport.md"'})
+
+    @app.get("/export.pdf")
+    def export_pdf():
+        con = db.connect()
+        try:
+            body = export.build_pdf(con)
+        finally:
+            con.close()
+        return Response(content=body, media_type="application/pdf",
+                        headers={"Content-Disposition":
+                                 'attachment; filename="gardiave-rapport.pdf"'})
+
     # ---- alertes ---------------------------------------------------------
     @app.get("/alerts")
     def alerts(priority: str = "", grouped: bool = False,
@@ -345,6 +562,11 @@ def create_app():
 
         @app.get("/")
         def index():
+            return FileResponse(str(UI_DIST / "index.html"))
+
+        @app.get("/cve/{cve_id}/page")
+        def cve_page(cve_id: str):
+            """Page HTML de la fiche CVE : le SPA la rend cote navigateur."""
             return FileResponse(str(UI_DIST / "index.html"))
     else:
         @app.get("/")

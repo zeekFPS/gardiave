@@ -63,7 +63,56 @@ CREATE TABLE IF NOT EXISTS inventory (
   techno TEXT PRIMARY KEY,
   added_at TEXT
 );
+-- Configuration persistee (cle/valeur) : frequence du cycle, canaux, seuils.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+-- Suivi d'etat des alertes : chaque CVE alertee a un statut et un responsable.
+CREATE TABLE IF NOT EXISTS alert_states (
+  cve_id TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'nouvelle',
+  note TEXT,
+  updated_by TEXT,
+  updated_at TEXT
+);
+-- Utilisateurs (multi-utilisateurs) : un compte par personne.
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',
+  team TEXT,
+  created_at TEXT
+);
+-- Perimetre par equipe : une equipe surveille ses propres technos.
+CREATE TABLE IF NOT EXISTS team_inventory (
+  team TEXT NOT NULL,
+  techno TEXT NOT NULL,
+  added_at TEXT,
+  PRIMARY KEY (team, techno)
+);
+-- Avis editeurs (bulletins hors CVE).
+CREATE TABLE IF NOT EXISTS advisories (
+  id TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  vendor TEXT,
+  title TEXT,
+  url TEXT,
+  published TEXT,
+  severity TEXT,
+  summary TEXT,
+  fetched_at TEXT
+);
 """
+
+
+# Colonnes ajoutees apres coup : ALTER TABLE tolere si elles existent deja.
+MIGRATIONS = [
+    ("alerts", "status", "TEXT DEFAULT 'nouvelle'"),
+    ("alerts", "techno_key", "TEXT"),
+]
 
 
 def connect(path=None):
@@ -78,7 +127,29 @@ def connect(path=None):
 
 def init_db(con):
     con.executescript(SCHEMA)
+    for table, column, ddl in MIGRATIONS:
+        try:
+            con.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, ddl))
+        except sqlite3.OperationalError:
+            pass  # colonne deja presente : c'est le cas normal au 2e demarrage
     con.commit()
+
+
+def get_setting(con, key, default=None):
+    row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(con, key, value):
+    con.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, str(value)))
+    con.commit()
+
+
+def get_settings(con, keys):
+    rows = con.execute("SELECT key, value FROM settings WHERE key IN (%s)"
+                       % ",".join("?" for _ in keys), list(keys)).fetchall()
+    return {row["key"]: row["value"] for row in rows}
 
 
 def upsert_cve(con, cve):

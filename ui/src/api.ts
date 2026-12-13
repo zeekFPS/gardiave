@@ -74,3 +74,117 @@ export const toggleFamily = (key: string, watch: boolean) =>
       body: JSON.stringify({ watch }),
     }
   );
+
+// --- vague 2 : canaux, cycle, suivi, import, avis, export -----------------
+
+export interface ChannelInfo2 {
+  key: string;
+  label: string;
+  kind: string;
+  hint: string;
+  linked: boolean;
+  source: string | null;
+}
+
+export const getChannels2 = () => request<{ channels: ChannelInfo2[] }>("/channels");
+
+export const setChannel = (key: string, webhook: string) =>
+  request<{ ok: boolean }>(`/channels/${key}`, {
+    method: "POST",
+    headers: { "X-Admin-Token": getToken() },
+    body: JSON.stringify({ webhook }),
+  });
+
+export const clearChannel = (key: string) =>
+  request<{ ok: boolean }>(`/channels/${key}`, {
+    method: "DELETE",
+    headers: { "X-Admin-Token": getToken() },
+  });
+
+export const testChannel = (key: string) =>
+  request<{ key: string; receipts: { channel: string; ok: boolean; detail: string }[] }>(
+    `/channels/${key}/test`,
+    { method: "POST", headers: { "X-Admin-Token": getToken() } }
+  );
+
+export interface CycleStatus {
+  schedule: string;
+  schedules: { key: string; label: string; minutes: number }[];
+  running: boolean;
+  last_run: { started_at: string; stats: Record<string, unknown> } | null;
+}
+
+export const getCycle = () => request<CycleStatus>("/cycle");
+
+export const setSchedule = (schedule: string) =>
+  request<{ ok: boolean; rescheduled: boolean }>("/cycle/schedule", {
+    method: "POST",
+    headers: { "X-Admin-Token": getToken() },
+    body: JSON.stringify({ schedule }),
+  });
+
+export const runCycleNow = () =>
+  request<{ started: boolean; background: boolean }>("/cycle/run", {
+    method: "POST",
+    headers: { "X-Admin-Token": getToken() },
+  });
+
+export interface TrackingInfo {
+  counts: Record<string, number>;
+  statuses: { key: string; label: string; description: string }[];
+  backlog: {
+    cve_id: string;
+    priority: string;
+    technos: string;
+    cvss: number | null;
+    published: string | null;
+    status: string;
+  }[];
+}
+
+export const getTracking = () => request<TrackingInfo>("/tracking");
+
+export const setAlertStatus = (cveId: string, status: string) =>
+  request<{ cve_id: string; status: string }>(`/alerts/${cveId}/status`, {
+    method: "POST",
+    headers: { "X-Admin-Token": getToken() },
+    body: JSON.stringify({ status, by: "ui" }),
+  });
+
+export const detectInventory = (filename: string, content: string) =>
+  request<{ file: string; ecosystem: string; packages: string[]; families: string[]; count: number; error?: string }>(
+    "/inventory/detect",
+    {
+      method: "POST",
+      headers: { "X-Admin-Token": getToken() },
+      body: JSON.stringify({ filename, content }),
+    }
+  );
+
+export const importInventory = (filename: string, content: string) =>
+  request<{ imported: number; families: string[]; inventory_size: number }>(
+    "/inventory/import",
+    {
+      method: "POST",
+      headers: { "X-Admin-Token": getToken() },
+      body: JSON.stringify({ filename, content }),
+    }
+  );
+
+export interface Advisory {
+  id: string;
+  source: string;
+  title: string;
+  url: string;
+  published: string | null;
+  summary: string | null;
+}
+
+export const getAdvisories = () =>
+  request<{ items: Advisory[] }>("/advisories?limit=50");
+
+export const refreshAdvisories = () =>
+  request<{ totals: Record<string, number> }>("/advisories/refresh", {
+    method: "POST",
+    headers: { "X-Admin-Token": getToken() },
+  });

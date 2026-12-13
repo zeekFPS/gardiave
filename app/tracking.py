@@ -1,0 +1,70 @@
+"""Suivi d'etat des alertes : nouvelle, en cours, patchee, ignoree.
+
+Une alerte sans suivi oblige a fouiller sa boite mail pour savoir si la faille
+d'il y a trois semaines a ete traitee. L'etat est un choix explicite, horodate
+et attribue : on sait qui a decide quoi.
+"""
+from __future__ import annotations
+
+import logging
+
+from . import db, util
+
+log = logging.getLogger(__name__)
+
+STATUSES = [
+    ("nouvelle", "Nouvelle", "Pas encore regardée"),
+    ("en_cours", "En cours", "Quelqu'un travaille dessus"),
+    ("patchee", "Patchée", "Correctif appliqué et vérifié"),
+    ("ignoree", "Ignorée", "Hors périmètre ou faux positif, assumé"),
+]
+STATUS_KEYS = [key for key, _, _ in STATUSES]
+STATUS_LABELS = {key: label for key, label, _ in STATUSES}
+
+
+def ensure_rows(con) -> None:
+    """Toute alerte existante sans etat explicite est 'nouvelle'."""
+    con.execute(
+        "INSERT OR IGNORE INTO alert_states (cve_id, status, updated_at) "
+        "SELECT cve_id, 'nouvelle', ? FROM alerts", (util.iso(util.now_utc()),))
+    con.commit()
+
+
+def statuses(con, cve_ids: list[str]) -> dict[str, dict]:
+    if not cve_ids:
+        return {}
+    rows = con.execute(
+        "SELECT cve_id, status, note, updated_by, updated_at FROM alert_states "
+        "WHERE cve_id IN (%s)" % ",".join("?" for _ in cve_ids), cve_ids).fetchall()
+    return {row["cve_id"]: dict(row) for row in rows}
+
+
+def set_status(con, cve_id: str, status: str, by: str = "", note: str = "") -> dict:
+    if status not in STATUS_KEYS:
+        raise ValueError("statut inconnu : %s" % status)
+    con.execute(
+        "INSERT INTO alert_states (cve_id, status, note, updated_by, updated_at) "
+        "VALUES (?,?,?,?,?) ON CONFLICT(cve_id) DO UPDATE SET status=excluded.status, "
+        "note=excluded.note, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+        (cve_id, status, note, by, util.iso(util.now_utc())))
+    con.commit()
+    return {"cve_id": cve_id, "status": status, "by": by, "note": note}
+
+
+def counts(con) -> dict[str, int]:
+    rows = con.execute("SELECT status, COUNT(*) AS n FROM alert_states GROUP BY status").fetchall()
+    out = {key: 0 for key in STATUS_KEYS}
+    for row in rows:
+        out[row["status"]] = row["n"]
+    return out
+
+
+def backlog(con) -> list[dict]:
+    """Alertes P0/P1 encore ouvertes (ni patchees ni ignorees)."""
+    rows = con.execute(
+        "SELECT a.cve_id, a.priority, a.technos, c.cvss, c.published, s.status "
+        "FROM alerts a LEFT JOIN alert_states s ON s.cve_id = a.cve_id "
+        "LEFT JOIN cves c ON c.id = a.cve_id "
+        "WHERE COALESCE(s.status,'nouvelle') IN ('nouvelle','en_cours') "
+        "ORDER BY a.priority, c.cvss DESC").fetchall()
+    return [dict(row) for row in rows]

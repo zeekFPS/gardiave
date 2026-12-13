@@ -476,3 +476,222 @@ main { flex: 1; }
 
 .b-section summary.full .b-cat { color: var(--phosphor); }
 .b-section summary.full .b-letter { border-color: var(--phosphor); color: var(--phosphor); }
+
+/* ====================================================== en-tetes de page == */
+
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.page-head h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.page-head p { margin: 4px 0 0; color: var(--fg-dim); font-size: 12px; max-width: 62ch; }
+.page-actions { display: flex; gap: 10px; align-items: flex-end; }
+
+.panel-2 {
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: var(--ink-1);
+}
+.panel-2 h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.panel-2 h4 { margin: 14px 0 6px; font-family: var(--mono); font-size: 10px;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint); }
+
+.row-inline { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.row-inline.wrap { flex-wrap: wrap; }
+
+button {
+  background: var(--ink-2);
+  color: var(--fg);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  padding: 6px 13px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+button:hover:not(:disabled) { border-color: var(--phosphor); color: var(--phosphor); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.ghost { background: transparent; }
+button.danger:hover:not(:disabled) { border-color: var(--alert); color: var(--alert); }
+
+.mono { font-family: var(--mono); }
+
+/* ============================================================== canaux == */
+
+.channels, .cycle, .tracking, .import, .advisories, .cve-page {
+  padding: 20px 24px 60px;
+  max-width: 1200px;
+}
+
+.channel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 1px;
+  background: var(--rule-soft);
+  border: 1px solid var(--rule-soft);
+}
+
+.channel {
+  background: var(--ink-0);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.channel.linked { background: rgba(126, 231, 135, 0.04); }
+.channel header { display: flex; gap: 11px; align-items: center; }
+.channel h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.channel-logo { width: 26px; height: 26px; display: grid; place-items: center; }
+.channel-logo svg { width: 24px; height: 24px; }
+.channel-hint { margin: 0; font-size: 11px; color: var(--fg-faint); line-height: 1.5; }
+.channel-hint code { font-family: var(--mono); color: var(--fg-dim); }
+.channel-form { display: flex; flex-direction: column; gap: 8px; }
+.channel-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.channel-msg { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--phosphor); }
+
+.pill {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 1px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  color: var(--fg-faint);
+}
+.pill.on { color: var(--phosphor); border-color: var(--phosphor-dim); }
+
+/* =============================================================== cycle == */
+
+.schedule-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.schedule {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 6px 12px;
+}
+.schedule.on { background: var(--phosphor); color: var(--ink-0); border-color: var(--phosphor); }
+
+/* ============================================================== suivi == */
+
+.counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1px;
+  background: var(--rule-soft);
+  border: 1px solid var(--rule-soft);
+  margin-bottom: 18px;
+}
+.counter { background: var(--ink-0); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.counter strong { font-family: var(--mono); font-size: 22px; font-weight: 600; }
+.counter span { font-size: 12px; }
+.counter em { font-style: normal; font-size: 10px; color: var(--fg-faint); }
+.counter.en_cours strong { color: var(--warn); }
+.counter.patchee strong { color: var(--phosphor); }
+
+.tracking-table { width: 100%; border-collapse: collapse; }
+.tracking-table th {
+  text-align: left; font-family: var(--mono); font-size: 10px; font-weight: 500;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint);
+  padding: 0 10px 6px 0; border-bottom: 1px solid var(--rule);
+}
+.tracking-table td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--rule-soft); font-size: 12px; }
+.tracking-table a { color: var(--fg); font-family: var(--mono); text-decoration: none; }
+.tracking-table a:hover { color: var(--phosphor); }
+.actions-cell { display: flex; gap: 5px; }
+.actions-cell button { padding: 3px 8px; font-size: 10px; }
+
+/* ============================================================= import == */
+
+.file-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-block;
+  background: var(--ink-2);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  padding: 6px 13px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+select {
+  background: var(--ink-0); border: 1px solid var(--rule); border-radius: 2px;
+  padding: 6px 9px; color: var(--fg); font-family: var(--mono); font-size: 11px;
+}
+.manifest {
+  width: 100%; min-height: 180px; margin-top: 12px;
+  background: var(--ink-1); border: 1px solid var(--rule); border-radius: 2px;
+  color: var(--fg); font-family: var(--mono); font-size: 12px; padding: 10px;
+  resize: vertical;
+}
+.chip-ro {
+  font-family: var(--mono); font-size: 11px; padding: 3px 8px;
+  border: 1px solid var(--rule); border-radius: 2px; color: var(--fg-dim);
+}
+.chip-ro.on { color: var(--phosphor); border-color: var(--phosphor-dim); }
+
+/* ========================================================== avis ecole == */
+
+.advisory-list { list-style: none; padding: 0; margin: 0; }
+.advisory-list li {
+  display: grid; grid-template-columns: 90px 1fr auto; gap: 12px;
+  padding: 8px 0; border-bottom: 1px solid var(--rule-soft); font-size: 12px;
+}
+.advisory-source {
+  font-family: var(--mono); font-size: 10px; color: var(--fg-faint);
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.advisory-list a { color: var(--fg); text-decoration: none; }
+.advisory-list a:hover { color: var(--phosphor); text-decoration: underline; }
+
+/* ============================================================ fiche CVE == */
+
+.cve-page header { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.cve-page h2 { margin: 0; font-size: 19px; }
+.back { color: var(--fg-dim); text-decoration: none; font-family: var(--mono); font-size: 11px; }
+.back:hover { color: var(--phosphor); }
+.sev {
+  font-family: var(--mono); font-size: 10px; padding: 2px 7px;
+  border: 1px solid var(--rule); border-radius: 2px; color: var(--fg-faint);
+}
+.sev.crit { color: var(--alert); border-color: var(--alert); }
+
+.cve-grid { display: grid; grid-template-columns: 1fr 300px; gap: 28px; }
+.cve-grid h3 { margin: 16px 0 6px; font-size: 15px; }
+.cve-desc { color: var(--fg-dim); line-height: 1.6; max-width: 72ch; }
+.cve-meta { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 0 0 8px; }
+.cve-meta dt { font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--fg-faint); }
+.cve-meta dd { margin: 0; font-size: 12px; }
+.cve-grid aside h4 { font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--fg-faint); margin: 16px 0 6px; }
+.version-list, .source-list { list-style: none; padding: 0; margin: 0; font-size: 11px; }
+.version-list li, .source-list li { padding: 2px 0; color: var(--fg-dim); }
+.source-list a { color: var(--accent, var(--phosphor)); text-decoration: none; }
+
+.export-link {
+  font-family: var(--mono); font-size: 10px; color: var(--fg-faint);
+  border: 1px solid var(--rule); border-radius: 2px; padding: 2px 6px; text-decoration: none;
+}
+.export-link:hover { color: var(--phosphor); border-color: var(--phosphor); }
+
+@media (max-width: 860px) {
+  .cve-grid { grid-template-columns: 1fr; }
+  .channels, .cycle, .tracking, .import, .advisories, .cve-page { padding: 16px 14px 40px; }
+  .advisory-list li { grid-template-columns: 1fr; gap: 3px; }
+}
+
+/* La barre de navigation doit tenir sur une ligne, meme avec 8 onglets. */
+.topbar { gap: 12px; padding: 0 16px; }
+nav { overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
+nav::-webkit-scrollbar { display: none; }
+.tab { padding: 0 9px; font-size: 11px; white-space: nowrap; }
+.topbar h1 { font-size: 12px; white-space: nowrap; }
+.variant-switch span { white-space: nowrap; font-size: 10px; }
