@@ -188,18 +188,66 @@ A `202` from the server means the card was accepted.
 
 ## Security
 
-Public read, **protected write**: `PUT /inventory` and `POST /notify/test` require the
-`X-Admin-Token` header to equal `ADMIN_PASSWORD`. If `ADMIN_PASSWORD` is empty, writes
-return 503 instead of opening up. A page that writes to a database without protection
-gets scanned within days.
+Public read, **protected write**: every mutating route requires the `X-Admin-Token`
+header to equal `ADMIN_PASSWORD`. If `ADMIN_PASSWORD` is empty, writes return 503 instead
+of opening up, and linking a webhook is refused outright rather than storing a secret
+that cannot be decrypted later.
 
-The container binds to `127.0.0.1` only. Exposing it publicly should go through a
-reverse proxy with TLS, never a direct port mapping.
+Webhook URLs are write access to your chat channel: Gardiave encrypts them in SQLite and
+never returns them in API responses. Treat `ADMIN_PASSWORD` as the master key, because
+losing it makes every stored webhook undecryptable.
+
+The container binds to `127.0.0.1` only. Exposing it publicly should go through a reverse
+proxy with TLS, never a direct port mapping. `/cve/{id}` serves the single-page app, so the
+Vite build uses an absolute base (`/assets/…`).
 
 ## API
 
-`GET /health` · `GET /technos?q=` · `GET|PUT /inventory` · `GET /alerts?grouped=1`
-· `GET /runs` · `GET /cve/{id}` · `GET /notify/channels` · `POST /notify/test` · `GET /docs`
+Read endpoints are public, writes require `X-Admin-Token`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | row counts, liveness |
+| GET | `/technos?q=` | type-ahead search over the 34,226 `vendor:product` pairs |
+| GET | `/categories`, `/categories/{key}` | families grouped by category, with counts |
+| GET / PUT | `/inventory` | read / replace the watched families |
+| POST | `/families/{key}` | toggle a single family |
+| GET | `/alerts?grouped=1&limit=60` | grouped alert feed |
+| GET | `/api/cve/{id}` | one CVE (the JSON route; `/cve/{id}` is the HTML page) |
+| GET | `/channels`, POST `/channels/{key}`, DELETE `/channels/{key}` | list, link, unlink a channel |
+| POST | `/channels/{key}/test` | send a real test message |
+| GET | `/cycle`, POST `/cycle/schedule`, POST `/cycle/run` | schedule and trigger a cycle |
+| GET | `/tracking`, POST `/alerts/{id}/status` | alert tracking |
+| POST | `/inventory/detect`, `/inventory/import` | parse a manifest, then import it |
+| GET | `/advisories`, POST `/advisories/refresh` | vendor advisory feed |
+| GET | `/export.md`, `/export.pdf` | report export |
+| GET | `/runs` | cycle history |
+
+Interactive schema: `/docs`.
+
+## The UI
+
+Four sections, each with sub-tabs, because eight top-level tabs is unusable:
+
+- **Alertes** – the grouped alert feed, severity-coloured, with fixed versions inline.
+- **Périmètre** – *Familles* (checkbox grid, one box per family, not per version) and
+  *Importer un manifeste* (`requirements.txt`, `package.json`, `composer.json`, `go.mod`,
+  `Gemfile`, CSV).
+- **Réglages** – *Canaux* (link, test, unlink Teams / Slack / Discord / mail, plus a
+  step-by-step tutorial per channel) and *Fréquence* (1 min to weekly, applied live).
+- **Journal** – *Suivi* (new / in progress / patched / ignored), *Avis éditeurs*
+  (CERT-FR, oss-sec, Debian, Ubuntu, Red Hat, WordPress, Python) and *Historique*.
+
+Webhooks are encrypted at rest with Fernet, using a key derived from `ADMIN_PASSWORD`
+(PBKDF2, 200,000 iterations). Unlinking a channel clears both the database row and the
+in-process config, so the UI state is correct immediately rather than after a restart.
+
+### Responsive
+
+Audited at 360, 390, 768, 1024, 1440 and 1600 px with a DOM overflow probe
+(`scrollWidth` vs `clientWidth`): no horizontal overflow on any section, tables scroll
+inside their own frame, touch targets are at least 38 px tall. The CSS ships a single
+coherent breakpoint layer plus a print stylesheet.
 
 ## Data sources
 
@@ -293,7 +341,23 @@ at startup: **0.25 s** on the first request.
 
 ## Roadmap
 
-- Vendor RSS advisories (including TeamViewer bulletins not covered by CVE yet).
-- Ingest the 2025 NVD feed for older technologies.
-- Persisted last-seen state as a complement to the fixed novelty window.
-- Move to the employer's cloud once validated (the compose file is already portable).
+Shipped since the first draft: vendor RSS advisories (8 feeds, CERT-FR included), alert
+tracking, manifest import, multi-user accounts, Markdown/PDF export.
+
+Next, roughly by value:
+
+1. **User management screens.** `app/users.py` is complete (PBKDF2, admin/member roles,
+   per-team inventory) but there is no page for it, so accounts are created via the API.
+2. **Real session auth.** The UI still authenticates with a raw admin token in
+   `sessionStorage`. Per-user sessions would make the multi-user model actually usable.
+3. **Reverse proxy with TLS.** The container binds to localhost; a Caddy front with
+   automatic certificates is the missing production piece.
+4. **Ingest the 2025 NVD feed.** The catalogue only covers 2026, so a long-lived product
+   with no recent CVE looks cleaner than it is.
+5. **Persisted last-seen state** as a complement to the fixed novelty window, so a CVE
+   that appears late in an old NVD feed is not silently dropped.
+6. **Notifier for Matrix and ntfy**, both self-hostable, for teams that already run one.
+
+Known limits worth stating plainly: no CVSS v4 vectoring on older records, no vendor
+version-range parsing beyond CVE v5 `lessThan`, and SQLite is single-writer (fine for a
+team, not for a centralised multi-site deployment).
