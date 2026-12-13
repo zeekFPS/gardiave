@@ -112,7 +112,7 @@ def create_app():
                 params = [priority.upper()]
             rows = con.execute(
                 "SELECT a.id, a.cve_id, a.priority, a.reasons, a.technos, a.created_at, a.notified,"
-                " c.title, c.cvss, c.epss, c.published FROM alerts a"
+                " c.title, c.cvss, c.epss, c.published, c.affected_json FROM alerts a"
                 " LEFT JOIN cves c ON c.id = a.cve_id " + where +
                 " ORDER BY a.priority, c.cvss DESC LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
             items = []

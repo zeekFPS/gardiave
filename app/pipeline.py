@@ -292,6 +292,9 @@ def group_by_techno(alerts, day=None):
 
     7 CVE PHP du 19/11 donnent UN groupe « PHP : 7 failles critiques », pas 7
     lignes. La priorite du groupe est la plus haute de ses CVE.
+
+    Les alertes viennent soit du pipeline (`id` = identifiant CVE), soit de l API
+    (`cve_id` + `id` = cle primaire SQL) : on normalise sur `cve_id`.
     """
     from .notify import AlertGroup
 
@@ -316,7 +319,8 @@ def group_by_techno(alerts, day=None):
 
 
 def _cve_brief(alert):
-    return {"id": alert["id"], "title": alert.get("title"), "cvss": alert.get("cvss"),
+    return {"id": alert.get("cve_id") or alert.get("id"), "title": alert.get("title"),
+            "cvss": alert.get("cvss"),
             "epss": alert.get("epss"), "reasons": alert.get("reasons") or [],
             "fixed_versions": fixed_versions(alert)}
 

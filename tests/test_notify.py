@@ -192,3 +192,12 @@ def test_rendu_mail_contient_les_cve():
     texte = render_text(groups)
     assert "CVE-2026-0001" in texte
     assert "PHP" in texte
+
+
+def test_groupe_depuis_l_api_utilise_cve_id():
+    """L'API renvoie `id` (cle SQL) + `cve_id` : le message doit citer la CVE."""
+    rows = [{"id": 2, "cve_id": "CVE-2026-128027", "priority": "P0", "technos": ["php"],
+             "cvss": 9.8, "epss": 0.0089, "published": "2026-11-13T10:00:00Z",
+             "title": "FrankenPHP", "reasons": []}]
+    groups = pipeline.group_by_techno(rows)
+    assert groups[0].cves[0]["id"] == "CVE-2026-128027"
