@@ -10,8 +10,8 @@ Contrat :
         def available(self) -> bool: ...
         def send(self, groups: list[AlertGroup]) -> Receipt: ...
 
-Canaux cables : teams (Adaptive Card via Workflows), mail (SMTP), dryrun (log).
-Stubs declares mais non implementes : slack, discord (voir `STUBS`).
+Canaux cables : teams (Adaptive Card), slack (Block Kit), discord (embeds),
+mail (SMTP), dryrun (log, defaut).
 """
 from __future__ import annotations
 
@@ -104,11 +104,15 @@ class DryRunNotifier(Notifier):
 
 def build_gateway(channels: list[str] | None = None) -> "Gateway":
     """Construit le gateway depuis NOTIFY_CHANNELS (defaut : dryrun)."""
+    from .discord import DiscordNotifier
     from .mail import MailNotifier
+    from .slack import SlackNotifier
     from .teams import TeamsNotifier
 
     registry = {
         "teams": TeamsNotifier,
+        "slack": SlackNotifier,
+        "discord": DiscordNotifier,
         "mail": MailNotifier,
         "dryrun": DryRunNotifier,
     }
@@ -116,16 +120,13 @@ def build_gateway(channels: list[str] | None = None) -> "Gateway":
         n.strip().lower() for n in (config.NOTIFY_CHANNELS or "dryrun").split(",") if n.strip()]
     notifiers: list[Notifier] = []
     for name in names:
-        if name in STUBS:
-            log.warning("canal %s declare mais non implemente (stub), ignore", name)
-            continue
         factory = registry.get(name)
         if factory is None:
             log.warning("canal inconnu ignore : %s", name)
             continue
         instance = factory()
         if not instance.available():
-            log.warning("canal %s configuré mais indisponible (variable manquante), ignore", name)
+            log.warning("canal %s configure mais indisponible (variable manquante), ignore", name)
             continue
         notifiers.append(instance)
     if not notifiers:
@@ -154,5 +155,5 @@ class Gateway:
         return receipts
 
 
-# Canaux prevus dans le contrat, pas encore implementes.
-STUBS = {"slack", "discord"}
+# Canaux historiquement prevus mais desormais implementes : garde pour compat.
+STUBS: set[str] = set()

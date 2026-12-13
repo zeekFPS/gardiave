@@ -393,11 +393,14 @@ def mark_notified(con, alerts, now=None):
 def run_cycle(con, watch, dry_run=False, now=None):
     """Un cycle complet : evaluation + persistance + push via le gateway."""
     from .notify import build_gateway
+    from . import osv  # noqa: F401 - importe pour osv_alerts via le module
 
     now = now or util.now_utc()
     started = util.iso(now)
     technos = resolve_technos(con, watch)
     alerts = evaluate(con, technos, now=now, enrich=True)
+    # Les libs (npm:lodash@4.17.15) ne sont pas dans le CPE NVD : OSV les couvre.
+    alerts.extend(osv_alerts(watch, now=now))
     created, skipped = (0, 0) if dry_run else persist(con, alerts, now=now)
     groups, receipts = [], []
     if not dry_run:
@@ -419,3 +422,37 @@ def run_cycle(con, watch, dry_run=False, now=None):
                 (started, util.iso(util.now_utc()), json.dumps(stats, ensure_ascii=False)))
     con.commit()
     return alerts, stats
+
+
+def osv_alerts(watch, now=None):
+    """Alertes issues d'OSV pour les libs declarees `ecosystem:nom@version`."""
+    from . import osv
+
+    now = now or util.now_utc()
+    out = []
+    for label in watch:
+        parsed = osv.parse_package(label)
+        if parsed is None:
+            continue
+        ecosystem, name, version = parsed
+        for vuln in osv.query(ecosystem, name, version):
+            cvss = vuln.get("cvss")
+            kev = 0
+            epss = None
+            cve = {
+                "id": vuln["id"], "title": vuln.get("title"), "description": vuln.get("title"),
+                "published": vuln.get("published"), "last_modified": vuln.get("published"),
+                "cvss": cvss, "cvss_version": "osv", "severity": vuln.get("severity"),
+                "epss": epss, "epss_date": None, "kev": kev, "kev_date": None,
+                "kev_ransomware": None, "vendor_cna": 0, "has_versions": 1 if vuln.get("fixed_versions") else 0,
+                "affected_json": json.dumps([{"vendor": ecosystem, "product": name,
+                                              "versions": [{"status": "affected",
+                                                            "lessThan": v}
+                                                           for v in (vuln.get("fixed_versions") or [])]}]),
+                "enriched": 1,
+            }
+            priority, reasons = scoring.score(cve, now=now)
+            out.append({**cve, "priority": priority, "reasons": reasons,
+                        "value": scoring.score_value(cve, priority),
+                        "technos": [label]})
+    return out

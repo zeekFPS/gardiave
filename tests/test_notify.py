@@ -201,3 +201,68 @@ def test_groupe_depuis_l_api_utilise_cve_id():
              "title": "FrankenPHP", "reasons": []}]
     groups = pipeline.group_by_techno(rows)
     assert groups[0].cves[0]["id"] == "CVE-2026-128027"
+
+
+# --- slack et discord : meme contrat, payloads propres --------------------
+
+def test_slack_poste_du_block_kit(fake_webhook):
+    url, received, _ = fake_webhook
+    from app.notify.slack import SlackNotifier
+    groups = pipeline.group_by_techno([_alert("CVE-2026-0001")])
+    receipt = SlackNotifier(webhook_url=url).send(groups)
+    assert receipt.ok, receipt.detail
+    body = received["body"]
+    assert body["blocks"][0]["type"] == "header"
+    assert any("CVE-2026-0001" in json.dumps(b) for b in body["blocks"])
+
+
+def test_discord_poste_des_embeds(fake_webhook):
+    url, received, _ = fake_webhook
+    from app.notify.discord import DiscordNotifier
+    groups = pipeline.group_by_techno([_alert("CVE-2026-0001")])
+    receipt = DiscordNotifier(webhook_url=url).send(groups)
+    assert receipt.ok, receipt.detail
+    body = received["body"]
+    assert body["embeds"][0]["title"].startswith("P0")
+    assert "CVE-2026-0001" in body["embeds"][0]["description"]
+
+
+def test_slack_et_discord_indisponibles_sans_url():
+    from app.notify.discord import DiscordNotifier
+    from app.notify.slack import SlackNotifier
+    assert SlackNotifier(webhook_url="").available() is False
+    assert DiscordNotifier(webhook_url="").available() is False
+
+
+def test_quatre_canaux_dans_le_gateway(fake_webhook):
+    url, _, _ = fake_webhook
+    from app.notify.discord import DiscordNotifier
+    from app.notify.slack import SlackNotifier
+    from app.notify.teams import TeamsNotifier
+    gateway = notify.Gateway([TeamsNotifier(url), SlackNotifier(url), DiscordNotifier(url)])
+    receipts = gateway.send(pipeline.group_by_techno([_alert("CVE-2026-0001")]))
+    assert [r.channel for r in receipts] == ["teams", "slack", "discord"]
+    assert all(r.ok for r in receipts)
+
+
+# --- OSV : parsing des libs ------------------------------------------------
+
+def test_parse_package():
+    from app.osv import parse_package
+    assert parse_package("npm:lodash@4.17.15") == ("npm", "lodash", "4.17.15")
+    assert parse_package("pypi:requests") == ("PyPI", "requests", None)
+    assert parse_package("python:django@4.2") == ("PyPI", "django", "4.2")
+    assert parse_package("teamviewer") is None
+    assert parse_package("vendor:product") is None
+    assert parse_package("npm:@scope/pkg@1.0.0") == ("npm", "@scope/pkg", "1.0.0")
+
+
+def test_osv_alertes_groupables():
+    """Une alerte OSV doit passer dans le regroupement sans casser."""
+    alert = {"id": "CVE-2021-23337", "cve_id": "CVE-2021-23337", "priority": "P1",
+             "technos": ["npm:lodash@4.17.15"], "cvss": 8.0, "epss": None,
+             "published": "2021-02-15T11:15:00Z", "title": "Command Injection in lodash",
+             "reasons": ["CVSS 8.0 >= 9.0"], "fixed_versions": ["4.17.21"]}
+    groups = pipeline.group_by_techno([alert])
+    assert groups[0].techno == "npm:lodash@4.17.15"
+    assert "4.17.21" in groups[0].fixes()

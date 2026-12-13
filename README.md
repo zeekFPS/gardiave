@@ -24,10 +24,12 @@ EPSS 0.0742, absente du KEV, et **aucun CPE NVD**. Un outil qui matche les versi
 | **Gateway de notification** (teams / mail / dryrun, stubs slack+discord) | fait |
 | **Regroupement par techno** (7 CVE PHP = 1 message) | fait |
 | **Versions de correctif extraites** (`lessThan` → « corrigé en 15.84.7 ») | fait |
+| **Canaux Slack, Discord** (en plus de Teams/mail) | fait |
+| **OSV pour les libs** (`npm:lodash@4.17.15`) | fait |
 | API : `/inventory`, `/notify/channels`, `/notify/test` | fait |
 | UI React | à faire |
 
-**41 tests** (`pytest -q`), dont le gateway testé contre un vrai serveur HTTP local.
+**48 tests** (`pytest -q`), dont les quatre canaux testés contre un vrai serveur HTTP local.
 
 ## Démarrage
 
@@ -64,7 +66,11 @@ AlertGroup (techno, jour, priorité, CVEs)
         └── stubs déclarés : slack, discord
 ```
 
-`NOTIFY_CHANNELS=teams,mail` en variable d'environnement. Défaut : `dryrun`.
+`NOTIFY_CHANNELS=teams,slack,discord,mail` (liste séparée par des virgules). Défaut : `dryrun`.
+
+Chaque canal a sa variable : `TEAMS_WEBHOOK_URL`, `SLACK_WEBHOOK_URL`,
+`DISCORD_WEBHOOK_URL`, et SMTP pour le mail. Un canal sans URL est ignoré au démarrage
+avec un warning, jamais une erreur.
 
 Points d'attention :
 - **Teams** : les Office 365 Connectors (`webhook.office.com`) sont retirés depuis mai 2026.
@@ -130,8 +136,7 @@ Le message de test arrive dans le canal. Si tu obtiens `HTTP 202` côté serveur
 
 ## Reste à faire
 
-- **UI React** (Vite + combobox virtualisée sur les 34 k couples, page de coche, feed, historique).
+- UI React : livrée (`ui/`, Vite + TanStack Virtual, 3 écrans, build multi-étapes Docker).
 - Webhook Teams réel de bout en bout (testé ici contre un faux serveur local).
-- OSV pour les libs, RSS éditeurs, feed NVD 2025.
-- Implémenter les stubs `slack` et `discord` (même contrat, ~40 lignes chacun).
+- RSS éditeurs, feed NVD 2025, implémentation OSV testée mais pas encore branchée sur un vrai inventaire de libs.
 - Migration Azure quand le DSI valide (le compose est déjà portable).

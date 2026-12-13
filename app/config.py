@@ -24,6 +24,8 @@ RAW_DIR = Path(os.environ.get("RAW_DIR", str(BASE_DIR / "data" / "raw")))
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 TEAMS_WEBHOOK_URL = os.environ.get("TEAMS_WEBHOOK_URL", "").strip()
+SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
 NVD_API_KEY = os.environ.get("NVD_API_KEY", "").strip()
 WATCH_TECHNOS = os.environ.get("WATCH_TECHNOS", "")
 DRY_RUN = os.environ.get("DRY_RUN", "0") in ("1", "true", "True")
@@ -34,6 +36,7 @@ KEV_URL = os.environ.get("KEV_URL", "https://www.cisa.gov/sites/default/files/fe
 EPSS_BULK_URL = os.environ.get("EPSS_BULK_URL", "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz")
 EPSS_API_URL = os.environ.get("EPSS_API_URL", "https://api.first.org/data/v1/epss")
 CVE_API_URL = os.environ.get("CVE_API_URL", "https://cveawg.mitre.org/api/cve/{cve}")
+OSV_API_URL = os.environ.get("OSV_API_URL", "https://api.osv.dev/v1/query")
 
 # Scoring
 EPSS_P0 = float(os.environ.get("EPSS_P0", "0.9"))
