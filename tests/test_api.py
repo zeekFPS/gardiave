@@ -80,17 +80,17 @@ def test_alerts_groupees(client):
 
 
 def test_cve_detail(client):
-    body = client.get("/cve/CVE-2026-125690").json()
+    body = client.get("/api/cve/CVE-2026-125690").json()
     assert body["cvss"] == 10.0
     assert body["products"][0]["vendor_n"] == "teamviewer"
 
 
 def test_cve_insensible_a_la_casse(client):
-    assert client.get("/cve/cve-2026-125690").status_code == 200
+    assert client.get("/api/cve/cve-2026-125690").status_code == 200
 
 
 def test_cve_inconnue_404(client):
-    assert client.get("/cve/CVE-1999-0001").status_code == 404
+    assert client.get("/api/cve/CVE-1999-0001").status_code == 404
 
 
 def test_inventory_lecture_vide(client):

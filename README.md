@@ -39,6 +39,14 @@ as P0.
 | **Family grouping** for the picker (Microsoft Office ≠ Microsoft Windows) | done |
 | API: inventory, notify channels, notify test, grouped alerts | done |
 | React UI: alerts, inventory picker, run history | done |
+| **Channel setup in the UI** (Teams, Slack, Discord, mail) with per-channel test | done |
+| **Configurable cycle** (1 min → weekly) + "run now" button | done |
+| **Alert tracking** (new / in progress / patched / ignored) | done |
+| **Inventory detection** from `requirements.txt`, `package.json`, `composer.json`, `go.mod`, `Gemfile`, CSV | done |
+| **Vendor advisories** (CERT-FR, oss-sec, Debian, Ubuntu, Red Hat, WordPress, Python) | done |
+| **Export** to Markdown and PDF | done |
+| **Multi-user** (accounts, roles, per-team scope) | done |
+| **CVE detail page** | done |
 
 ## Quick start
 
@@ -214,7 +222,7 @@ used for single-CVE enrichment.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q          # 233 tests
+.venv/bin/python -m pytest -q          # 314 tests
 .venv/bin/python -m coverage run --source=app -m pytest -q
 .venv/bin/python -m coverage report    # 90 %
 ```

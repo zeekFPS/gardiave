@@ -520,7 +520,7 @@ def create_app():
         finally:
             con.close()
 
-    @app.get("/cve/{cve_id}")
+    @app.get("/api/cve/{cve_id}")
     def cve(cve_id: str):
         con = db.connect()
         try:
@@ -564,9 +564,13 @@ def create_app():
         def index():
             return FileResponse(str(UI_DIST / "index.html"))
 
-        @app.get("/cve/{cve_id}/page")
+        @app.get("/cve/{cve_id}")
         def cve_page(cve_id: str):
-            """Page HTML de la fiche CVE : le SPA la rend cote navigateur."""
+            """Page HTML de la fiche CVE : le SPA la rend cote navigateur.
+
+            La route JSON vit sur /api/cve/{id} : sans ca, le navigateur recevait
+            le JSON brut au lieu de l'application.
+            """
             return FileResponse(str(UI_DIST / "index.html"))
     else:
         @app.get("/")

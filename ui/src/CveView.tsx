@@ -10,7 +10,7 @@ export function CveView({ cveId }: { cveId: string }) {
 
   useEffect(() => {
     setLoading(true);
-    fetch(`${API}/cve/${cveId}`)
+    fetch(`${API}/api/cve/${cveId}`)
       .then(async (res) => {
         if (!res.ok) throw new Error(res.status === 404 ? "CVE inconnue" : `HTTP ${res.status}`);
         return res.json();

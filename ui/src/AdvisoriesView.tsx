@@ -3,6 +3,14 @@ import { getAdvisories, refreshAdvisories } from "./api";
 import type { Advisory } from "./api";
 import { useTokenGate } from "./useTokenGate";
 
+/** Les flux melangent RFC 822 (`Wed, 28 Oct 2026`) et ISO : on normalise. */
+function formatDate(raw: string | null): string {
+  if (!raw) return "—";
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw.slice(0, 16);
+  return parsed.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
+}
+
 export function AdvisoriesView() {
   const { tokenOk, tokenField } = useTokenGate();
   const [items, setItems] = useState<Advisory[]>([]);
@@ -64,7 +72,7 @@ export function AdvisoriesView() {
           <li key={item.id}>
             <span className="advisory-source">{item.source}</span>
             <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
-            <span className="mono muted">{(item.published ?? "").slice(0, 16)}</span>
+            <span className="mono muted">{formatDate(item.published)}</span>
           </li>
         ))}
       </ul>

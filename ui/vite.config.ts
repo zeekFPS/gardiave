@@ -3,7 +3,8 @@ import react from "@vitejs/plugin-react";
 
 // FastAPI sert ui/dist sur / : base relative, et proxy /api vers le backend en dev.
 export default defineConfig({
-  base: "./",
+  // base absolue : une URL profonde comme /cve/CVE-xxxx doit charger /assets/…
+  base: "/",
   plugins: [react()],
   build: { outDir: "dist", emptyOutDir: true },
   server: {
