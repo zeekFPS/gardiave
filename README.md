@@ -246,6 +246,14 @@ used for single-CVE enrichment.
 
 ![Run history](docs/runs.png)
 
+Responsive, audited at 360, 390, 768, 1024, 1440 and 1600 px: no horizontal overflow on
+any section, the eight-tab bar collapsed into four sections with sub-tabs, tables scroll
+inside their own frame, and touch targets are at least 38 px tall.
+
+| Mobile 390 | Tablet 768 |
+|---|---|
+| ![Mobile](docs/resp-mobile.png) | ![Tablet](docs/resp-tablette.png) |
+
 ## Project layout
 
 ```
