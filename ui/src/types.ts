@@ -53,3 +53,18 @@ export interface ChannelInfo {
   configured: string;
   channels: { name: string; available: boolean }[];
 }
+
+export interface Family {
+  key: string;
+  label: string;
+  category: string;
+  count: number;
+  vendors: string[];
+  watched: boolean;
+}
+
+export interface FamilyPage {
+  total: number;
+  families: Family[];
+  categories: { key: string; label: string; description: string; count: number }[];
+}

@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 
-from . import config, db, scheduler
+from . import config, db, prewarm, scheduler
 from .api import app
 
 
@@ -14,6 +14,9 @@ async def lifespan(_app):
     con = db.connect()
     db.init_db(con)
     con.close()
+    # Le catalogue ne change qu'a l'ingestion : on calcule les familles une
+    # fois au demarrage plutot qu'a la premiere requete de l'utilisateur.
+    threading.Thread(target=prewarm.prewarm, daemon=True).start()
     sched = scheduler.build_scheduler()
     sched.start()
     try:

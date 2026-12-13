@@ -2,36 +2,27 @@ import { useEffect, useState } from "react";
 import { getAlertGroups } from "./api";
 import type { AlertGroup } from "./types";
 
-const PRIORITY_LABEL: Record<string, string> = { P0: "P0 · immédiat", P1: "P1 · récap", P2: "P2" };
-
-function GroupCard({ group }: { group: AlertGroup }) {
-  const [open, setOpen] = useState(false);
+function AlertRow({ group }: { group: AlertGroup }) {
+  const [open, setOpen] = useState(group.priority === "P0");
   const fixes = Array.from(new Set(group.cves.flatMap((c) => c.fixed_versions))).slice(0, 3);
   return (
-    <article className={`card ${group.priority.toLowerCase()}`}>
-      <header onClick={() => setOpen(!open)}>
-        <span className="badge">{PRIORITY_LABEL[group.priority] ?? group.priority}</span>
-        <h3>{group.headline}</h3>
-        <span className="date">{group.date}</span>
-        <span className="chevron">{open ? "−" : "+"}</span>
-      </header>
-      {fixes.length > 0 && (
-        <p className="fix">
-          Correctif : <strong>{fixes.join(", ")}</strong>
-        </p>
-      )}
+    <article className="alert-row">
+      <div className="alert-head" onClick={() => setOpen(!open)}>
+        <span className={`prio ${group.priority.toLowerCase()}`}>{group.priority}</span>
+        <span className="alert-title">{group.headline}</span>
+        {fixes.length > 0 && <span className="alert-fix">corrigé en {fixes.join(" / ")}</span>}
+        <span className="alert-date">{group.date}</span>
+      </div>
       {open && (
-        <ul className="cve-list">
+        <ul className="alert-cves">
           {group.cves.map((cve) => (
             <li key={cve.id}>
-              <a href={`/cve/${cve.id}`} target="_blank" rel="noreferrer">
-                {cve.id}
-              </a>
-              <span className="scores">
-                {cve.cvss !== null && <span className={`cvss ${cve.cvss >= 9 ? "crit" : ""}`}>CVSS {cve.cvss}</span>}
-                {cve.epss !== null && <span className="epss">EPSS {cve.epss.toFixed(3)}</span>}
+              <a href={`/cve/${cve.id}`} target="_blank" rel="noreferrer">{cve.id}</a>
+              <span>{cve.title}</span>
+              <span className="cve-scores">
+                {cve.cvss !== null && <span className={cve.cvss >= 9 ? "crit" : ""}>CVSS {cve.cvss}</span>}
+                {cve.epss !== null && <> · EPSS {cve.epss.toFixed(3)}</>}
               </span>
-              <p>{cve.title}</p>
             </li>
           ))}
         </ul>
@@ -52,14 +43,16 @@ export function AlertsView() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <p className="muted">Chargement…</p>;
-  if (error) return <p className="error">Erreur : {error}</p>;
-  if (!groups.length) return <p className="muted">Aucune alerte pour l'instant.</p>;
+  if (loading) return <p className="alerts muted">Chargement…</p>;
+  if (error) return <p className="alerts error">{error}</p>;
+  if (!groups.length) {
+    return <p className="alerts muted">Aucune alerte. Rien d'exploitable dans ton périmètre.</p>;
+  }
 
   return (
     <div className="alerts">
       {groups.map((g) => (
-        <GroupCard key={`${g.techno}-${g.date}`} group={g} />
+        <AlertRow key={`${g.techno}-${g.date}`} group={g} />
       ))}
     </div>
   );

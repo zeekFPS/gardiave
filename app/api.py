@@ -16,6 +16,47 @@ APP_DIR = Path(__file__).resolve().parent
 UI_DIST = APP_DIR.parent / "ui" / "dist"
 
 
+def _looks_like_garbage(vendor_n: str) -> bool:
+    """Vrai si le champ vendor contient une phrase au lieu d'un nom d'editeur.
+
+    Le feed NVD a des lignes ou le champ `vendor` contient la description
+    entiere de la CVE. Un vrai vendor fait quelques tokens, pas quinze.
+    """
+    tokens = (vendor_n or "").split("_")
+    if len(tokens) > 6:
+        return True
+    return any(len(t) > 40 for t in tokens)
+
+
+_FAMILY_CACHE: dict = {"key": None, "payload": None}
+
+
+def _family_payload(con) -> dict:
+    """Calcule (et met en cache) les familles a partir du catalogue en base.
+
+    Sans cache, chaque requete recompilait 34 226 classifications et 70 regex :
+    38 s de reponse mesurees. Le catalogue ne change qu'a l'ingestion, la cle
+    de cache est donc (nombre de technos, nombre de vendors surveilles).
+    """
+    from .categories import classify
+    from .families import family_buckets
+
+    rows = con.execute("SELECT vendor_n, product_n FROM technos").fetchall()
+    watched = {r["techno"] for r in con.execute("SELECT techno FROM inventory")}
+    key = (len(rows), len(watched), sum(1 for r in rows if r[0]))
+    if _FAMILY_CACHE["key"] == key:
+        payload = dict(_FAMILY_CACHE["payload"])
+        payload["watched"] = watched
+        return payload
+
+    cats = {"%s|%s" % (r[0], r[1]): classify(r[0], r[1]) for r in rows}
+    clean = [(r[0], r[1]) for r in rows if not _looks_like_garbage(r[0])]
+    buckets = family_buckets(clean, cats)
+    _FAMILY_CACHE["key"] = key
+    _FAMILY_CACHE["payload"] = {"buckets": buckets, "total": len(rows)}
+    return {"buckets": buckets, "total": len(rows), "watched": watched}
+
+
 def require_admin(x_admin_token: str | None = Header(default=None)):
     """Ecriture ouverte = non. Mot de passe unique en variable d'environnement."""
     if not config.ADMIN_PASSWORD:
@@ -155,6 +196,67 @@ def create_app():
             total = len(items)
             return {"key": key, "label": CATEGORY_LABELS[key], "total": total,
                     "items": items[offset:offset + limit]}
+        finally:
+            con.close()
+
+    # ---- familles de produits (page de coche) ----------------------------
+    @app.get("/families")
+    def families(q: str = ""):
+        """Le catalogue regroupe en familles lisibles, une case par famille.
+
+        C'est la reponse au grain de coche : on ne veut pas 8000 cases pour PHP
+        ni une case "microsoft" qui melange Office, Windows et Azure.
+        """
+        from .categories import CATEGORIES
+
+        con = db.connect()
+        try:
+            payload = _family_payload(con)
+        finally:
+            con.close()
+
+        watched = payload["watched"]
+        needle = q.strip().lower()
+        items = []
+        for bucket in payload["buckets"].values():
+            if needle and needle not in bucket["label"].lower() \
+                    and not any(needle in v for v in bucket["vendors"]):
+                continue
+            items.append({
+                "key": bucket["key"], "label": bucket["label"],
+                "category": bucket["category"], "count": bucket["count"],
+                "vendors": bucket["vendors"][:12],
+                "watched": any(v in watched for v in bucket["vendors"]),
+            })
+        items.sort(key=lambda f: (-f["count"], f["label"]))
+        counts: dict[str, int] = {}
+        for item in items:
+            counts[item["category"]] = counts.get(item["category"], 0) + 1
+        return {"total": payload["total"], "families": items,
+                "categories": [{"key": k, "label": lbl, "description": desc,
+                                "count": counts.get(k, 0)} for k, lbl, desc in CATEGORIES]}
+
+    @app.post("/families/{key:path}", dependencies=[Depends(require_admin)])
+    def toggle_family(key: str, payload: dict):
+        """Coche ou decoche une famille : ecrit tous ses vendors dans l'inventaire."""
+        watch = bool(payload.get("watch", True))
+        con = db.connect()
+        try:
+            buckets = _family_payload(con)["buckets"]
+            bucket = buckets.get(key)
+            if bucket is None:
+                raise HTTPException(status_code=404, detail="famille inconnue")
+            vendors = bucket["vendors"]
+            if watch:
+                con.executemany(
+                    "INSERT OR IGNORE INTO inventory (techno, added_at) VALUES (?, datetime('now'))",
+                    [(v,) for v in vendors])
+            else:
+                con.executemany("DELETE FROM inventory WHERE techno = ?", [(v,) for v in vendors])
+            con.commit()
+            saved = con.execute("SELECT COUNT(*) FROM inventory").fetchone()[0]
+            return {"ok": True, "family": key, "watched": watch,
+                    "vendors": vendors, "saved": saved}
         finally:
             con.close()
 

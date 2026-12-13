@@ -1,4 +1,11 @@
-import type { AlertGroup, AlertRow, ChannelInfo, RunRow, TechnoPage } from "./types";
+import type {
+  AlertGroup,
+  AlertRow,
+  ChannelInfo,
+  FamilyPage,
+  RunRow,
+  Techno,
+} from "./types";
 
 const TOKEN_KEY = "gardiave-admin-token";
 
@@ -27,7 +34,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const searchTechnos = (q: string, limit = 100, offset = 0) =>
-  request<TechnoPage>(`/technos?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`);
+  request<{ total: number; items: Techno[] }>(
+    `/technos?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`
+  );
 
 export const getInventory = () => request<{ technos: string[] }>("/inventory");
 
@@ -41,9 +50,6 @@ export const saveInventory = (technos: string[]) =>
 export const getAlertGroups = () =>
   request<{ groups: AlertGroup[]; items: AlertRow[] }>("/alerts?grouped=1&limit=200");
 
-export const getAlerts = (priority = "") =>
-  request<{ items: AlertRow[] }>(`/alerts?limit=200${priority ? `&priority=${priority}` : ""}`);
-
 export const getRuns = () => request<{ items: RunRow[] }>("/runs?limit=30");
 
 export const getChannels = () => request<ChannelInfo>("/notify/channels");
@@ -53,3 +59,18 @@ export const testNotification = () =>
     method: "POST",
     headers: { "X-Admin-Token": getToken() },
   });
+
+// --- familles de produits (grain de coche) --------------------------------
+
+export const getFamilies = (q = "") =>
+  request<FamilyPage>(`/families?q=${encodeURIComponent(q)}`);
+
+export const toggleFamily = (key: string, watch: boolean) =>
+  request<{ ok: boolean; family: string; watched: boolean; vendors: string[]; saved: number }>(
+    `/families/${encodeURIComponent(key)}`,
+    {
+      method: "POST",
+      headers: { "X-Admin-Token": getToken() },
+      body: JSON.stringify({ watch }),
+    }
+  );
