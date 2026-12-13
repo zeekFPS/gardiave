@@ -1,0 +1,194 @@
+"""Tests du gateway de notification : contrat, regroupement, panne d'un canal."""
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+
+from app import notify, pipeline, scoring
+from app.notify import AlertGroup, DryRunNotifier, Receipt
+
+
+def _alert(cve_id, techno="php", cvss=9.8, epss=0.9, priority=scoring.P0, published="2026-11-19T10:00:00Z"):
+    return {"id": cve_id, "title": "Test %s" % cve_id, "priority": priority, "technos": [techno],
+            "cvss": cvss, "epss": epss, "published": published, "kev": 0,
+            "reasons": ["test"], "fixed_versions": ["8.4.28"]}
+
+
+# --- regroupement ---------------------------------------------------------
+
+def test_une_vague_editeur_fait_un_message():
+    alerts = [_alert("CVE-2026-000%d" % i) for i in range(7)]
+    groups = pipeline.group_by_techno(alerts)
+    assert len(groups) == 1
+    assert groups[0].techno == "php"
+    assert groups[0].count == 7
+    assert groups[0].headline == "PHP : 7 failles critiques"
+    assert groups[0].fixes() == ["8.4.28"]
+
+
+def test_technos_differentes_font_des_messages_differents():
+    alerts = [_alert("CVE-2026-0001", techno="php"), _alert("CVE-2026-0002", techno="teamviewer")]
+    groups = pipeline.group_by_techno(alerts)
+    assert len(groups) == 2
+    assert {g.techno for g in groups} == {"php", "teamviewer"}
+
+
+def test_priorite_du_groupe_est_la_plus_haute():
+    alerts = [_alert("CVE-2026-0001", priority=scoring.P1), _alert("CVE-2026-0002", priority=scoring.P0)]
+    groups = pipeline.group_by_techno(alerts)
+    assert len(groups) == 1
+    assert groups[0].priority == scoring.P0
+
+
+def test_p2_jamais_dans_un_groupe():
+    alerts = [_alert("CVE-2026-0001", priority=scoring.P2)]
+    assert pipeline.group_by_techno(alerts) == []
+
+
+def test_jours_differents_separent():
+    a = _alert("CVE-2026-0001", published="2026-11-19T10:00:00Z")
+    b = _alert("CVE-2026-0002", published="2026-11-20T10:00:00Z")
+    groups = pipeline.group_by_techno([a, b])
+    assert len(groups) == 2
+
+
+def test_headline_singulier():
+    group = AlertGroup(techno="php", priority=scoring.P0, window_date="2026-11-19",
+                       cves=[{"id": "CVE-2026-0001", "cvss": 9.8}])
+    assert group.headline == "PHP : 1 faille critique"
+
+
+# --- carte Adaptive Card --------------------------------------------------
+
+def test_carte_teams_est_une_adaptive_card():
+    groups = pipeline.group_by_techno([_alert("CVE-2026-0001")])
+    from app.notify.teams import card_for
+    card = card_for(groups)
+    assert card["type"] == "AdaptiveCard"
+    assert card["$schema"].endswith("adaptive-card.json")
+    assert card["version"]
+    textes = json.dumps(card)
+    assert "CVE-2026-0001" in textes
+    assert "PHP" in textes
+
+
+def test_carte_tronque_au_dela_de_dix_cve():
+    groups = pipeline.group_by_techno([_alert("CVE-2026-001%d" % i) for i in range(12)])
+    from app.notify.teams import card_for
+    card = json.dumps(card_for(groups))
+    assert "de plus dans" in card
+
+
+# --- gateway --------------------------------------------------------------
+
+class FakeTeams(notify.Notifier):
+    name = "fake-teams"
+
+    def available(self):
+        return True
+
+    def send(self, groups):
+        self.sent = groups
+        return Receipt(self.name, True, "ok", 200)
+
+
+class Broken(notify.Notifier):
+    name = "broken"
+
+    def available(self):
+        return True
+
+    def send(self, groups):
+        raise RuntimeError("canal mort")
+
+
+def test_un_canal_en_panne_ne_bloque_pas_les_autres():
+    good = FakeTeams()
+    gateway = notify.Gateway([Broken(), good])
+    receipts = gateway.send(pipeline.group_by_techno([_alert("CVE-2026-0001")]))
+    assert [r.channel for r in receipts] == ["broken", "fake-teams"]
+    assert receipts[0].ok is False
+    assert receipts[1].ok is True
+    assert good.sent
+
+
+def test_gateway_sans_groupe_n_envoie_rien():
+    gateway = notify.Gateway([FakeTeams()])
+    assert gateway.send([]) == []
+
+
+def test_dryrun_est_le_defaut():
+    gateway = notify.build_gateway([])
+    assert [n.name for n in gateway.notifiers] == ["dryrun"]
+    assert isinstance(gateway.notifiers[0], DryRunNotifier)
+
+
+def test_stub_slack_ignore():
+    gateway = notify.build_gateway(["slack", "dryrun"])
+    assert [n.name for n in gateway.notifiers] == ["dryrun"]
+
+
+def test_canal_sans_configuration_est_ignore():
+    gateway = notify.build_gateway(["teams", "dryrun"])
+    # pas de TEAMS_WEBHOOK_URL en test : teams est disponible() == False
+    assert [n.name for n in gateway.notifiers] == ["dryrun"]
+
+
+# --- canal Teams contre un vrai serveur HTTP local ------------------------
+
+@pytest.fixture()
+def fake_webhook():
+    received = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        status = 200
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            received["body"] = json.loads(self.rfile.read(length))
+            self.send_response(Handler.status)
+            self.end_headers()
+            self.wfile.write(b"1")
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = "http://127.0.0.1:%d/hook" % server.server_port
+    yield url, received, Handler
+    server.shutdown()
+
+
+def test_teams_poste_un_payload_valide(fake_webhook):
+    url, received, _ = fake_webhook
+    from app.notify.teams import TeamsNotifier
+    notifier = TeamsNotifier(webhook_url=url)
+    groups = pipeline.group_by_techno([_alert("CVE-2026-0001")])
+    receipt = notifier.send(groups)
+    assert receipt.ok, receipt.detail
+    assert receipt.status_code == 200
+    body = received["body"]
+    assert body["type"] == "message"
+    assert body["attachments"][0]["contentType"] == "application/vnd.microsoft.card.adaptive"
+    assert body["attachments"][0]["content"]["type"] == "AdaptiveCard"
+
+
+def test_teams_non_configure_est_indisponible():
+    from app.notify.teams import TeamsNotifier
+    assert TeamsNotifier(webhook_url="").available() is False
+
+
+def test_mail_non_configure_est_indisponible():
+    from app.notify.mail import MailNotifier
+    assert MailNotifier().available() is False
+
+
+def test_rendu_mail_contient_les_cve():
+    from app.notify.mail import render_text
+    groups = pipeline.group_by_techno([_alert("CVE-2026-0001")])
+    texte = render_text(groups)
+    assert "CVE-2026-0001" in texte
+    assert "PHP" in texte

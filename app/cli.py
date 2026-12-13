@@ -128,7 +128,7 @@ def cmd_serve(_args):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="cve-watch", description=__doc__)
+    parser = argparse.ArgumentParser(prog="gardiave", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init", help="cree la base SQLite").set_defaults(func=cmd_init)

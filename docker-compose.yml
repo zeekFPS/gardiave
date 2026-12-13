@@ -1,7 +1,7 @@
 services:
-  cve-watch:
+  gardiave:
     build: .
-    image: cve-watch:0.1
+    image: gardiave:0.1
     env_file:
       - .env
     ports:

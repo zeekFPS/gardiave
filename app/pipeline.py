@@ -287,6 +287,78 @@ def format_alert_line(alert):
         ",".join(alert.get("technos") or []), "; ".join(alert["reasons"]))
 
 
+def group_by_techno(alerts, day=None):
+    """Regroupe les alertes par (techno, jour) : une vague editeur = un message.
+
+    7 CVE PHP du 19/11 donnent UN groupe « PHP : 7 failles critiques », pas 7
+    lignes. La priorite du groupe est la plus haute de ses CVE.
+    """
+    from .notify import AlertGroup
+
+    buckets: dict[tuple, list] = {}
+    for alert in alerts:
+        if alert["priority"] == scoring.P2:
+            continue
+        published = util.parse_dt(alert.get("published"))
+        key_date = published.date().isoformat() if published else (day or "inconnu")
+        for techno in (alert.get("technos") or ["?"]):
+            buckets.setdefault((techno, key_date), []).append(alert)
+
+    rank = {scoring.P0: 0, scoring.P1: 1, scoring.P2: 2}
+    groups = []
+    for (techno, key_date), items in buckets.items():
+        priority = min((a["priority"] for a in items), key=lambda p: rank.get(p, 9))
+        items.sort(key=lambda a: (-(a.get("cvss") or 0), a["id"]))
+        groups.append(AlertGroup(techno=techno, priority=priority, window_date=key_date,
+                                 cves=[_cve_brief(a) for a in items]))
+    groups.sort(key=lambda g: (rank.get(g.priority, 9), g.window_date), reverse=False)
+    return groups
+
+
+def _cve_brief(alert):
+    return {"id": alert["id"], "title": alert.get("title"), "cvss": alert.get("cvss"),
+            "epss": alert.get("epss"), "reasons": alert.get("reasons") or [],
+            "fixed_versions": fixed_versions(alert)}
+
+
+def fixed_versions(alert):
+    """Versions de correctif deduites des plages `lessThan` de la CVE v5.
+
+    `{"version": "0", "lessThan": "15.84.7"}` veut dire « corrige en 15.84.7 » :
+    c est l action a afficher, pas la version affectee.
+
+    Un record contient plusieurs plages (TeamViewer 15.84.7 pour toutes les
+    plateformes, plus des versions ponctuelles 15.84.3xx pour des builds
+    specifiques). On garde la version citee par le plus de produits : c est le
+    correctif general que l utilisateur doit installer.
+    """
+    raw = alert.get("affected_json")
+    if not raw:
+        return list(alert.get("fixed_versions") or [])
+    try:
+        affected = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return list(alert.get("fixed_versions") or [])
+    counts: dict[str, int] = {}
+    order: list[str] = []
+    for entry in affected or []:
+        for version in (entry.get("versions") or []):
+            fixed = version.get("lessThan")
+            if not fixed:
+                continue
+            fixed = str(fixed)
+            counts[fixed] = counts.get(fixed, 0) + 1
+            if fixed not in order:
+                order.append(fixed)
+    if not counts:
+        return list(alert.get("fixed_versions") or [])
+
+    def key(v):
+        return (counts[v], [int(p) if p.isdigit() else 0 for p in v.replace("-", ".").split(".")])
+
+    return sorted(counts, key=key, reverse=True)[:3]
+
+
 def fresh_alerts(con, alerts, now=None, window_hours=None):
     """CVE nouvelles au sens de `is_new`, pas encore poussees (notified=0).
 
@@ -315,25 +387,30 @@ def mark_notified(con, alerts, now=None):
 
 
 def run_cycle(con, watch, dry_run=False, now=None):
-    """Un cycle complet : evaluation + persistance + push Teams (sauf dry-run)."""
+    """Un cycle complet : evaluation + persistance + push via le gateway."""
+    from .notify import build_gateway
+
     now = now or util.now_utc()
     started = util.iso(now)
     technos = resolve_technos(con, watch)
     alerts = evaluate(con, technos, now=now, enrich=True)
     created, skipped = (0, 0) if dry_run else persist(con, alerts, now=now)
-    pushed = 0
+    groups, receipts = [], []
     if not dry_run:
         fresh = fresh_alerts(con, alerts, now=now)
-        if fresh and config.TEAMS_WEBHOOK_URL:
-            pushed = teams.push_alerts(config.TEAMS_WEBHOOK_URL, fresh)
-            mark_notified(con, fresh, now=now)
+        groups = group_by_techno(fresh)
+        if groups:
+            receipts = build_gateway().send(groups)
+            if any(r.ok for r in receipts):
+                mark_notified(con, fresh, now=now)
     stats = {"technos": [t["label"] for t in technos],
              "candidates": len(alerts),
              "P0": sum(1 for a in alerts if a["priority"] == "P0"),
              "P1": sum(1 for a in alerts if a["priority"] == "P1"),
              "P2": sum(1 for a in alerts if a["priority"] == "P2"),
              "created": created, "historical_skipped": skipped,
-             "pushed": pushed, "dry_run": dry_run}
+             "groups": len(groups), "pushed": sum(1 for r in receipts if r.ok),
+             "receipts": [r.to_dict() for r in receipts], "dry_run": dry_run}
     con.execute("INSERT INTO runs (started_at, finished_at, stats) VALUES (?,?,?)",
                 (started, util.iso(util.now_utc()), json.dumps(stats, ensure_ascii=False)))
     con.commit()

@@ -55,4 +55,22 @@ SCHEDULE_DAYS = os.environ.get("SCHEDULE_DAYS", "mon-fri")
 SCHEDULE_TZ = os.environ.get("SCHEDULE_TZ", "Europe/Paris")
 NVD_SLEEP_WITHOUT_KEY = float(os.environ.get("NVD_SLEEP_WITHOUT_KEY", "6.5"))
 
-USER_AGENT = "cve-watch/0.1 (+https://github.com/zeekFPS/cve-watch)"
+USER_AGENT = "gardiave/0.1 (+https://github.com/zeekFPS/gardiave)"
+
+# Notification (gateway). NOTIFY_CHANNELS : liste separee par des virgules.
+# Canaux implementes : teams, mail, dryrun. Stubs (non implementes) : slack, discord.
+NOTIFY_CHANNELS = os.environ.get("NOTIFY_CHANNELS", "dryrun")
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:8080")
+
+# SMTP (mail desactive tant que SMTP_HOST et MAIL_TO sont vides)
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+SMTP_STARTTLS = os.environ.get("SMTP_STARTTLS", "1") in ("1", "true", "True")
+MAIL_FROM = os.environ.get("MAIL_FROM", "gardiave@localhost")
+MAIL_TO = os.environ.get("MAIL_TO", "").strip()
+
+# Auth de l'API d'ecriture (mot de passe unique, lecture publique).
+# Vide = ecriture desactivee (refus 503) : jamais de page ouverte en ecriture.
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()

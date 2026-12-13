@@ -7,7 +7,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from . import config, db, pipeline
 
-log = logging.getLogger("cve-watch.scheduler")
+log = logging.getLogger("gardiave.scheduler")
 
 
 def watch_list():

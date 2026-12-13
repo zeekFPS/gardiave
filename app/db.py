@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS runs (
   finished_at TEXT,
   stats TEXT
 );
+CREATE TABLE IF NOT EXISTS inventory (
+  techno TEXT PRIMARY KEY,
+  added_at TEXT
+);
 """
 
 
