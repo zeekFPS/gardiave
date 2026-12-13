@@ -100,6 +100,64 @@ def create_app():
         finally:
             con.close()
 
+    # ---- categories (page de coche) --------------------------------------
+    @app.get("/categories")
+    def categories(watched_only: bool = False):
+        """Categorise tout le catalogue, avec le compte de ce qui est surveille.
+
+        La page de coche affiche ces categories en accordeon plutot que de
+        demander a l'utilisateur de deviner un nom de vendor.
+        """
+        from .categories import CATEGORIES, classify
+
+        con = db.connect()
+        try:
+            rows = con.execute("SELECT vendor_n, product_n FROM technos").fetchall()
+            watched = {r["techno"] for r in con.execute("SELECT techno FROM inventory")}
+        finally:
+            con.close()
+
+        buckets: dict[str, dict] = {
+            key: {"key": key, "label": label, "description": desc, "count": 0,
+                  "watched_count": 0, "vendors": []}
+            for key, label, desc in CATEGORIES}
+        for row in rows:
+            key = classify(row["vendor_n"], row["product_n"])
+            bucket = buckets[key]
+            bucket["count"] += 1
+            if row["vendor_n"] in watched:
+                bucket["watched_count"] += 1
+            if len(bucket["vendors"]) < 40 and row["vendor_n"] not in bucket["vendors"]:
+                bucket["vendors"].append(row["vendor_n"])
+        items = [b for b in buckets.values() if not watched_only or b["count"] > 0]
+        return {"total": len(rows), "categories": items}
+
+    @app.get("/categories/{key}")
+    def category_detail(key: str, q: str = "", limit: int = Query(200, ge=1, le=2000),
+                        offset: int = 0):
+        """Les technos d'une categorie, filtrables : la liste a cocher."""
+        from .categories import CATEGORY_LABELS, classify
+
+        if key not in CATEGORY_LABELS:
+            raise HTTPException(status_code=404, detail="catégorie inconnue")
+        con = db.connect()
+        try:
+            rows = con.execute("SELECT vendor, product, vendor_n, product_n, sources FROM technos"
+                               " ORDER BY vendor_n, product_n").fetchall()
+            items = []
+            for row in rows:
+                if classify(row["vendor_n"], row["product_n"]) != key:
+                    continue
+                if q and q.lower() not in row["vendor_n"] and q.lower() not in row["product_n"]:
+                    continue
+                items.append({"vendor": row["vendor"], "product": row["product"],
+                              "label": row["vendor_n"], "sources": row["sources"]})
+            total = len(items)
+            return {"key": key, "label": CATEGORY_LABELS[key], "total": total,
+                    "items": items[offset:offset + limit]}
+        finally:
+            con.close()
+
     # ---- alertes ---------------------------------------------------------
     @app.get("/alerts")
     def alerts(priority: str = "", grouped: bool = False,
